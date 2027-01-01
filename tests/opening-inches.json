@@ -1,0 +1,1 @@
+{"entry":"drawer-box","params":{"size_by":"opening","width":"17","height":"7 1/4","depth":"22","side_clearance":"1/2","top_clearance":"3/4","bottom_clearance":"1/2","back_clearance":"1"},"expect":{"reply":{"result":{"box":{"width":"16 in","height":"6 in","depth":"21 in"},"opening":{"width":"17 in","height":"7.25 in","depth":"22 in"},"warnings":[]}}}}

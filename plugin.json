@@ -3,7 +3,7 @@
   "name": "CAMCarve Drawer Box",
   "version": "0.1.0",
   "min_host_version": "0.65.0",
-  "description": "A drawer box's parts laid flat on the sheet: set the box's size and thicknesses, and its sides, front, back and bottom are drawn as sketches.",
+  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1"
@@ -12,6 +12,7 @@
     "module": "drawerbox.wasm",
     "commands": [
       "document.inspect",
+      "routing.job_setup",
       "sketch.create",
       "sketch.finish",
       "sketch.line",
@@ -64,23 +65,79 @@
                 }
               ]
             },
+            "size_by": {
+              "title": "Size by",
+              "description": "The box: the sizes below are the drawer box's outside. The opening: they are the cabinet opening's, and the box is the opening less the clearances below",
+              "type": "string",
+              "default": "box",
+              "oneOf": [
+                {
+                  "const": "box",
+                  "title": "The box"
+                },
+                {
+                  "const": "opening",
+                  "title": "The opening"
+                }
+              ]
+            },
             "width": {
-              "title": "Box width",
-              "description": "The drawer box's outside width, side to side: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "title": "Width",
+              "description": "The box's outside width side to side, or the opening's: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "16 in"
             },
             "height": {
-              "title": "Box height",
-              "description": "The drawer box's outside height: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "title": "Height",
+              "description": "The box's outside height, or the opening's: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "6 in"
             },
             "depth": {
-              "title": "Box depth",
-              "description": "The drawer box's outside depth, front to back: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "title": "Depth",
+              "description": "The box's outside depth front to back, or the opening's (to the cabinet's back): a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "21 in"
+            },
+            "side_clearance": {
+              "title": "Side clearance",
+              "description": "The room each side of the box, for the slide: the box is the opening's width less two of these: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "field": "size_by",
+                "eq": "opening"
+              }
+            },
+            "top_clearance": {
+              "title": "Top clearance",
+              "description": "The room above the box: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "field": "size_by",
+                "eq": "opening"
+              }
+            },
+            "bottom_clearance": {
+              "title": "Bottom clearance",
+              "description": "The room under the box: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "0 in",
+              "x-solidcraft-visible-when": {
+                "field": "size_by",
+                "eq": "opening"
+              }
+            },
+            "back_clearance": {
+              "title": "Back clearance",
+              "description": "The room behind the box, to the cabinet's back: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1 in",
+              "x-solidcraft-visible-when": {
+                "field": "size_by",
+                "eq": "opening"
+              }
             },
             "thickness": {
               "title": "Side thickness",
@@ -96,7 +153,7 @@
             },
             "gap": {
               "title": "Gap between parts",
-              "description": "Space between the parts laid out: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "Space between the parts laid out, and round them to the material's edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "x-solidcraft-section": "Parts on the Sheet",
               "type": "string",
               "default": "1/2 in"

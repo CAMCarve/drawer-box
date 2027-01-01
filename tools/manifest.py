@@ -15,22 +15,28 @@ def length(key, section, title, default, desc, **kw):
     f(key, section, title, f"{desc}: {LEN}", type="string", default=default, **kw)
 def choice(key, section, title, default, opts, desc, **kw):
     f(key, section, title, desc, type="string", default=default, oneOf=[{"const": c, "title": t} for c, t in opts], **kw)
+OPENING = {"x-solidcraft-visible-when": {"field": "size_by", "eq": "opening"}}
 S = "Drawer"
 choice("units", S, "Units", "in", [("in", "Inches"), ("mm", "Millimetres")], "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins")
-length("width", S, "Box width", "16 in", "The drawer box's outside width, side to side")
-length("height", S, "Box height", "6 in", "The drawer box's outside height")
-length("depth", S, "Box depth", "21 in", "The drawer box's outside depth, front to back")
+choice("size_by", S, "Size by", "box", [("box", "The box"), ("opening", "The opening")], "The box: the sizes below are the drawer box's outside. The opening: they are the cabinet opening's, and the box is the opening less the clearances below")
+length("width", S, "Width", "16 in", "The box's outside width side to side, or the opening's")
+length("height", S, "Height", "6 in", "The box's outside height, or the opening's")
+length("depth", S, "Depth", "21 in", "The box's outside depth front to back, or the opening's (to the cabinet's back)")
+length("side_clearance", S, "Side clearance", "1/2 in", "The room each side of the box, for the slide: the box is the opening's width less two of these", **OPENING)
+length("top_clearance", S, "Top clearance", "1/2 in", "The room above the box", **OPENING)
+length("bottom_clearance", S, "Bottom clearance", "0 in", "The room under the box", **OPENING)
+length("back_clearance", S, "Back clearance", "1 in", "The room behind the box, to the cabinet's back", **OPENING)
 length("thickness", S, "Side thickness", "1/2 in", "The thickness of the sides, front and back: the material the job is cut from")
 length("bottom_thickness", S, "Bottom thickness", "1/4 in", "The bottom's thickness")
 S = "Parts on the Sheet"
-length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out")
+length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 man = {
  "id": "drawer-box", "name": "CAMCarve Drawer Box", "version": "0.1.0", "min_host_version": "0.65.0",
- "description": "A drawer box's parts laid flat on the sheet: set the box's size and thicknesses, and its sides, front, back and bottom are drawn as sketches.",
+ "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list.",
  "capabilities": ["commands@0.2", "dialog@0.1"],
  "runtime": {
   "module": "drawerbox.wasm",
-  "commands": sorted(["document.inspect", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
+  "commands": sorted(["document.inspect", "routing.job_setup", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
   "limits": {"fuel": 100000000000, "memory_mib": 128, "deadline_ms": 30000},
   "entries": [{
    "name": "drawer-box", "kind": "command", "effect": "edit", "dialog_hook": True,
