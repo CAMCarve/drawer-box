@@ -65,15 +65,16 @@ impl Bottom {
         } else {
             let v = form::length_mm(p, "groove_height", recess.unwrap_or(12.7), k)?;
             if v <= 0.0 {
-                return Err(bad("groove_height", "must be more than 0: at 0, pick Rabbet"));
+                return Err(bad("groove_height", "must be more than 0: at 0, pick In a rabbet"));
             }
             v
         };
         if height + bt >= h - 1e-9 {
-            return Err(bad(
-                if fit == Fit::Rabbet { "bottom_thickness" } else { "groove_height" },
-                format!("the bottom's groove, {} up and {} wide, doesn't fit in a box {} high", show(height), show(bt), show(h)),
-            ));
+            return Err(if fit == Fit::Rabbet {
+                bad("bottom_thickness", format!("a bottom {} thick doesn't fit in a box {} high", show(bt), show(h)))
+            } else {
+                bad("groove_height", format!("the bottom's groove, {} up and {} wide, doesn't fit in a box {} high", show(height), show(bt), show(h)))
+            });
         }
         let play = form::length_mm(p, "bottom_play", 1.5875, k)?;
         if play < 0.0 || play >= 2.0 * depth {

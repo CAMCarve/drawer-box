@@ -36,8 +36,9 @@ Fields:
 - **Bottom play:** how much smaller than groove to groove the bottom is made, in total each way.
 
 The grooves are drawn in the sketch `DB_Grooves`. They stop out of sight behind the front and back,
-and the reply warns when one is too deep to. A bottom thinner than the sides is drawn in
-`DB_Bottom`, below the job's material, to be cut from its own sheet.
+and the reply warns when one is too deep to, or when the grooves'
+and dados' run-out is wider than the gap between parts. A bottom of another thickness than the sides is
+drawn in `DB_Bottom`, below the job's material, to be cut from its own sheet.
 
 ## Slides
 
