@@ -14,6 +14,7 @@ use std::cell::Cell;
 mod drawer;
 mod form;
 mod job;
+mod slides;
 
 struct Plugin;
 
@@ -68,7 +69,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let corner = job::corner(&held);
     let parts = drawer::parts(&spec, corner);
     let need = drawer::material_size(&spec, &parts, corner);
-    let warnings = job::warnings(&spec, need, &held);
+    let (mut warnings, slide) = spec.slide.check(&spec);
+    warnings.extend(spec.notch_warning());
+    warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {
         run("routing.job_setup", &call)?;
@@ -82,6 +85,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     Ok(json!({
         "box": { "width": w, "height": h, "depth": d },
         "opening": spec.opening.map(|o| json!({ "width": spec.show(o[0]), "height": spec.show(o[1]), "depth": spec.show(o[2]) })),
+        "slide": slide,
         "cut_list": drawer::cut_list(&spec, &parts),
         "warnings": warnings,
     }))
@@ -103,7 +107,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
 
 impl exports::craft::plugin::dialog_provider::Guest for Plugin {
     /// The length fields' defaults in the units picked, so switching Units converts those still
-    /// at their default. It only reads the form.
+    /// at their default, and the picked slide's clearances. It only reads the form.
     fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
         if entry != ENTRY {
             return Ok("{}".into());
@@ -111,7 +115,9 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
         let inches = form::text(&values, "units").unwrap_or("in") != "mm";
         let defaults: Value = serde_json::from_str(DEFAULTS).unwrap_or_default();
-        Ok(Value::Object(form::length_defaults(&defaults, inches)).to_string())
+        let mut out = form::length_defaults(&defaults, inches);
+        slides::hook_defaults(&values, &mut out);
+        Ok(Value::Object(out).to_string())
     }
 }
 
