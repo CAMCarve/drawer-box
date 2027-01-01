@@ -102,7 +102,7 @@ man = {
    "name": "drawer-box", "kind": "command", "effect": "edit", "dialog_hook": True,
    "slots": [{"kind": "ribbon", "name": "Routing", "label": "Drawer Box", "model_group": False}, {"kind": "menu", "name": "Drawer Box"}],
    "input_schema": {"type": "object", "description": "A drawer box's parts, laid flat on the sheet",
-     "x-solidcraft-field-order": "declared", "x-solidcraft-sections": "collapsible", "x-solidcraft-preview": False,
+     "x-solidcraft-icon": "icons/drawer-box.svg", "x-solidcraft-field-order": "declared", "x-solidcraft-sections": "collapsible", "x-solidcraft-preview": False,
      "properties": props}}]}}
 json.dump(man, open(sys.argv[1], "w"), indent=2, ensure_ascii=False); open(sys.argv[1], "a").write("\n")
 # The form's hook reads each field's default from here: the whole manifest costs too much of its fuel.
