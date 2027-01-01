@@ -533,10 +533,13 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
         .map(|(part, count, p)| {
             let mut line =
                 json!({ "part": part, "count": count, "length": s.show(p.length), "width": s.show(p.width), "thickness": s.show(p.thick) });
-            if let Some((n, h)) = p.notch {
-                line["notes"] = json!(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
-            }
             let mut notes = Vec::new();
+            if p.name == "Back" && s.bottom.fit == Fit::SlideIn {
+                notes.push(format!("stands on the bottom, {} up", s.show(s.bottom.top(s.bottom_thickness))));
+            }
+            if let Some((n, h)) = p.notch {
+                notes.push(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
+            }
             if p.name == "Bottom" && !p.on_job {
                 notes.push(format!("cut from its own {} sheet: drawn below the job's material", s.show(p.thick)));
             }
@@ -549,9 +552,6 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
             }
             if !notes.is_empty() {
                 line["notes"] = json!(notes.join("; "));
-            }
-            if p.name == "Back" && s.bottom.fit == Fit::SlideIn {
-                line["notes"] = json!(format!("stands on the bottom, {} up", s.show(s.bottom.top(s.bottom_thickness))));
             }
             line
         })
@@ -962,7 +962,12 @@ mod bottom_tests {
         assert!(plan(&blum, [0.0, 0.0]).parts[3].notch.is_none() && blum.notch_warning().is_none());
         // Unless the back stands lower than the notch: 4 + 6 up leaves 3 of Blum's 13 mm.
         let low = mm(json!({"bottom_fit": "slide_in", "slide": "blum_563h", "groove_height": "4"}));
-        assert_eq!(plan(&low, [0.0, 0.0]).parts[3].notch, Some((23.0, 3.0)));
+        let lp = plan(&low, [0.0, 0.0]);
+        assert_eq!(lp.parts[3].notch, Some((23.0, 3.0)));
+        assert_eq!(
+            cut_list(&low, &lp.parts)[2]["notes"],
+            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides"
+        );
     }
 
     #[test]
