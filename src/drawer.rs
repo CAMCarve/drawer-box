@@ -59,25 +59,13 @@ impl Spec {
             s.width = w - 2.0 * side;
             s.height = h - top - bottom;
             s.depth = d - back;
-            for (key, left, what) in [
-                ("width", s.width, "two side clearances"),
-                ("height", s.height, "the top and bottom clearances"),
-                ("depth", s.depth, "the back clearance"),
+            for (key, entered, left, what) in [
+                ("width", w, s.width, "two side clearances"),
+                ("height", h, s.height, "the top and bottom clearances"),
+                ("depth", d, s.depth, "the back clearance"),
             ] {
                 if left <= 0.0 {
-                    return Err(bad(
-                        key,
-                        format!(
-                            "the opening's {key} ({}) leaves no room for the box after {what}",
-                            s.show(if key == "width" {
-                                w
-                            } else if key == "height" {
-                                h
-                            } else {
-                                d
-                            })
-                        ),
-                    ));
+                    return Err(bad(key, format!("the opening's {key} ({}) leaves no room for the box after {what}", s.show(entered))));
                 }
             }
         }
