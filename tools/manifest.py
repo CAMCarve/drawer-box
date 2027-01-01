@@ -27,6 +27,9 @@ length("side_clearance", S, "Side clearance", "1/2 in", "The room each side of t
 length("top_clearance", S, "Top clearance", "1/2 in", "The room above the box", **OPENING)
 length("bottom_clearance", S, "Bottom clearance", "0 in", "The room under the box", **OPENING)
 length("back_clearance", S, "Back clearance", "1 in", "The room behind the box, to the cabinet's back", **OPENING)
+NOTCHED = {"x-solidcraft-visible-when": {"field": "slide", "eq": "blum_563h"}}
+length("notch_length", S, "Back notch length", "35 mm", "Undermount slides: the notch at each of the back's bottom corners, from the box's outside face. The slide fills it in from its sheet", **NOTCHED)
+length("notch_height", S, "Back notch height", "13 mm", "Undermount slides: the notch's height, up from the back's bottom edge", **NOTCHED)
 length("thickness", S, "Side thickness", "1/2 in", "The thickness of the sides, front and back: the material the job is cut from")
 length("bottom_thickness", S, "Bottom thickness", "1/4 in", "The bottom's thickness")
 S = "Parts on the Sheet"

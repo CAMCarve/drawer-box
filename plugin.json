@@ -159,6 +159,26 @@
                 "eq": "opening"
               }
             },
+            "notch_length": {
+              "title": "Back notch length",
+              "description": "Undermount slides: the notch at each of the back's bottom corners, from the box's outside face. The slide fills it in from its sheet: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "35 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slide",
+                "eq": "blum_563h"
+              }
+            },
+            "notch_height": {
+              "title": "Back notch height",
+              "description": "Undermount slides: the notch's height, up from the back's bottom edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "13 mm",
+              "x-solidcraft-visible-when": {
+                "field": "slide",
+                "eq": "blum_563h"
+              }
+            },
             "thickness": {
               "title": "Side thickness",
               "description": "The thickness of the sides, front and back: the material the job is cut from: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",

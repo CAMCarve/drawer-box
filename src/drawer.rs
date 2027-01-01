@@ -22,6 +22,9 @@ pub struct Spec {
     pub bottom_thickness: f64,
     /// The slides the drawer runs on.
     pub slide: Slide,
+    /// The slide's notch at each of the back's bottom corners, from the box's outside face: its
+    /// length and height, as the form gives them (the slide's to start with).
+    pub notch: Option<(f64, f64)>,
     /// Space between the parts laid out, and round them to the material's edge.
     pub gap: f64,
 }
@@ -54,6 +57,10 @@ impl Spec {
             thickness: positive(p, "thickness", 12.7, k)?,
             bottom_thickness: positive(p, "bottom_thickness", 6.35, k)?,
             slide,
+            notch: match slide.back_notch() {
+                Some((l, h)) => Some((positive(p, "notch_length", l, k)?, positive(p, "notch_height", h, k)?)),
+                None => None,
+            },
             gap: at_least_0(p, "gap", 12.7, k)?,
         };
         if by_opening {
@@ -108,10 +115,34 @@ impl Spec {
     /// The back's notch for the slide: the slide's notch runs from the box's outside face, and the
     /// back's ends sit a side's thickness in from it. None when the slide has none, or the sides
     /// already cover it.
+    ///
+    /// TODO(#4): the back's ends move with the corner joint.
     fn back_notch(&self) -> Option<(f64, f64)> {
-        let (from_outside, height) = self.slide.back_notch()?;
+        let (from_outside, height) = self.notch?;
         let n = from_outside - self.thickness;
-        (n > 0.0).then_some((n, height))
+        (n > 0.0 && self.notch_fits(n, height)).then_some((n, height))
+    }
+
+    /// Both notches fit in the back with some of its bottom edge left between them, and below its
+    /// top.
+    fn notch_fits(&self, n: f64, height: f64) -> bool {
+        2.0 * n < self.width - 2.0 * self.thickness - 1e-9 && height < self.height - 1e-9
+    }
+
+    /// What the run says when the back is too small for the slide's notches, which are then left
+    /// off.
+    pub fn notch_warning(&self) -> Option<String> {
+        let (from_outside, height) = self.notch?;
+        let n = from_outside - self.thickness;
+        (n > 0.0 && !self.notch_fits(n, height)).then(|| {
+            format!(
+                "the back ({} long, {} high) is too small for the slide's notches, {} long by {} high at each bottom corner: they are left off",
+                self.show(self.width - 2.0 * self.thickness),
+                self.show(self.height),
+                self.show(n),
+                self.show(height)
+            )
+        })
     }
 
     /// The parts, with plain butt corners for now (the joints come in #4): the sides the box's
@@ -208,6 +239,9 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
                 json!({ "part": part, "count": count, "length": s.show(p.length), "width": s.show(p.width), "thickness": s.show(p.thick) });
             if let Some((n, h)) = p.notch {
                 line["notes"] = json!(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
+            }
+            if let Some(recess) = s.slide.bottom_recess().filter(|_| p.name == "Bottom") {
+                line["notes"] = json!(format!("fitted {} up from the sides' bottom edge, for the slides", s.show(recess)));
             }
             line
         })
@@ -358,7 +392,32 @@ mod notch_tests {
         assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline().len() == 4));
         let list = cut_list(&s, &p);
         assert_eq!(list[2]["notes"], "notched 20 mm long by 13 mm high at each bottom corner, for the slides");
+        assert_eq!(list[3]["notes"], "fitted 13 mm up from the sides' bottom edge, for the slides");
+        // The notch fields, when given, win over the sheet's.
+        let typed = Spec::from_form(
+            &json!({"units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15", "notch_length": "40", "notch_height": "14"}),
+        )
+        .unwrap();
+        assert_eq!(parts(&typed, [0.0, 0.0])[3].notch, Some((25.0, 14.0)));
         let plain = Spec::from_form(&json!({"slide": "accuride_3832e"})).unwrap();
         assert!(parts(&plain, [0.0, 0.0]).iter().all(|p| p.notch.is_none()));
+    }
+}
+
+#[cfg(test)]
+mod notch_guard_tests {
+    use super::*;
+
+    #[test]
+    fn a_back_too_small_for_the_notches_goes_without_them_and_says_so() {
+        // 60 wide with 15 mm sides: a 30 mm back, less than the two 20 mm notches.
+        let narrow = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "60", "height": "100", "thickness": "15"})).unwrap();
+        assert!(parts(&narrow, [0.0, 0.0])[3].notch.is_none());
+        assert!(narrow.notch_warning().unwrap().contains("too small for the slide's notches"));
+        // As low as the notch is high.
+        let low = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15"})).unwrap();
+        assert!(parts(&low, [0.0, 0.0])[3].notch.is_none() && low.notch_warning().is_some());
+        let fine = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15"})).unwrap();
+        assert!(fine.notch_warning().is_none());
     }
 }

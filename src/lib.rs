@@ -70,6 +70,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let parts = drawer::parts(&spec, corner);
     let need = drawer::material_size(&spec, &parts, corner);
     let (mut warnings, slide) = spec.slide.check(&spec);
+    warnings.extend(spec.notch_warning());
     warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {

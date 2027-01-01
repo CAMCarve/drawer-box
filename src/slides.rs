@@ -32,8 +32,11 @@ const BLUM_LENGTHS: [(f64, f64, &str, u32); 5] = [
 ];
 /// Blum 563H: the inside width is the opening's less this.
 const BLUM_INSIDE: f64 = 42.0;
-/// Blum 563H: the drawer sides' thickness, least and most.
-const BLUM_SIDES: (f64, f64) = (13.0, 16.0);
+/// Blum 563H: the drawer sides' thickness, least and most. The sheet gives 13 (1/2"): a 1/2 in
+/// side, 12.7 mm, is taken as its least.
+const BLUM_SIDES: (f64, f64) = (12.7, 16.0);
+/// Blum 563H: the bottom's recess from the sides' bottom edge.
+const BLUM_RECESS: f64 = 13.0;
 /// Blum 563H: the box's height is at most the opening's less this; its clearance under it, and
 /// the least above it.
 const BLUM_HEIGHT: f64 = 21.0;
@@ -105,8 +108,15 @@ impl Slide {
         }
     }
 
+    /// The bottom's recess the slide needs, up from the sides' bottom edge. Only undermount
+    /// slides ask for one; #5 cuts the groove at it.
+    pub fn bottom_recess(self) -> Option<f64> {
+        (self == Slide::Blum563H).then_some(BLUM_RECESS)
+    }
+
     /// The notch at each of the back's bottom corners: its length from the box's outside face,
-    /// and its height. Only undermount slides have one.
+    /// and its height, as the sheet gives them; the form's notch fields start on these. Only
+    /// undermount slides have one.
     pub fn back_notch(self) -> Option<(f64, f64)> {
         (self == Slide::Blum563H).then_some(BLUM_NOTCH)
     }
@@ -197,6 +207,10 @@ impl Slide {
 /// default, so picking a slide fills in its numbers and leaves what the user typed.
 pub fn hook_defaults(values: &Value, out: &mut Map<String, Value>) {
     let slide = Slide::from_id(form::text(values, "slide").unwrap_or("none"));
+    if let Some((length, height)) = slide.back_notch() {
+        out.insert("notch_length".into(), json!({ "default": mm(length) }));
+        out.insert("notch_height".into(), json!({ "default": mm(height) }));
+    }
     let k = if form::text(values, "units").unwrap_or("in") == "mm" { 1.0 } else { 25.4 };
     let thickness = form::length_mm(values, "thickness", 12.7, k).unwrap_or(12.7);
     let depth = form::length_mm(values, "depth", 533.4, k).unwrap_or(533.4);
@@ -253,6 +267,14 @@ mod tests {
     }
 
     #[test]
+    fn a_half_inch_side_is_blums_least() {
+        let half = spec(json!({"units": "mm", "width": "400", "depth": "533", "thickness": "12.7"}));
+        assert!(Slide::Blum563H.check(&half).0.is_empty());
+        let thinner = spec(json!({"units": "mm", "width": "400", "depth": "533", "thickness": "12"}));
+        assert_eq!(Slide::Blum563H.check(&thinner).0.len(), 1);
+    }
+
+    #[test]
     fn a_blum_box_breaking_each_rule_says_so() {
         let s = spec(json!({"units": "mm", "size_by": "opening", "width": "500", "height": "150", "depth": "540", "thickness": "18",
             "side_clearance": "10", "top_clearance": "0", "bottom_clearance": "0", "back_clearance": "7"}));
@@ -305,6 +327,11 @@ mod tests {
     #[test]
     fn only_the_undermount_slide_notches_the_back() {
         assert_eq!(Slide::Blum563H.back_notch(), Some((35.0, 13.0)));
+        assert_eq!(Slide::Blum563H.bottom_recess(), Some(13.0));
+        assert_eq!(Slide::Accuride3832E.bottom_recess(), None);
+        let mut out = Map::new();
+        hook_defaults(&json!({"slide": "blum_563h"}), &mut out);
+        assert_eq!((&out["notch_length"]["default"], &out["notch_height"]["default"]), (&json!("35 mm"), &json!("13 mm")));
         assert_eq!(Slide::Accuride3832E.back_notch(), None);
         assert_eq!(Slide::None.back_notch(), None);
         assert_eq!(Slide::from_id("blum_563h"), Slide::Blum563H);
