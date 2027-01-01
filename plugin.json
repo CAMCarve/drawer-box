@@ -3,7 +3,7 @@
   "name": "CAMCarve Drawer Box",
   "version": "0.1.0",
   "min_host_version": "0.65.0",
-  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list.",
+  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1"
@@ -81,6 +81,26 @@
                 }
               ]
             },
+            "slide": {
+              "title": "Slides",
+              "description": "The slides the drawer runs on. A slide fills in the clearances below from its maker's spec sheet (numbers you typed stay), notches the back for undermount runners, and the reply says where the box breaks the maker's rules. Nothing you entered is changed",
+              "type": "string",
+              "default": "none",
+              "oneOf": [
+                {
+                  "const": "none",
+                  "title": "None: clearances as entered"
+                },
+                {
+                  "const": "blum_563h",
+                  "title": "Blum TANDEM plus BLUMOTION 563H (undermount)"
+                },
+                {
+                  "const": "accuride_3832e",
+                  "title": "Accuride 3832E (side-mount)"
+                }
+              ]
+            },
             "width": {
               "title": "Width",
               "description": "The box's outside width side to side, or the opening's: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
@@ -101,7 +121,7 @@
             },
             "side_clearance": {
               "title": "Side clearance",
-              "description": "The room each side of the box, for the slide: the box is the opening's width less two of these: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The room each side of the box, for the slide: the box is the opening's width less two of these. A slide fills it in: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "1/2 in",
               "x-solidcraft-visible-when": {
