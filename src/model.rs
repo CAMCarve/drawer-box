@@ -245,57 +245,186 @@ mod tests {
         inside
     }
 
-    /// Whether part `p`, assembled, holds the world point `q`: its prism, less the dados, grooves
-    /// and holes cut into it.
-    fn holds(s: &Spec, pl: &Plan, p: &Part, q: [f64; 3]) -> bool {
-        let m = assembly_matrix(s, p, [0.0; 3]);
+    /// The model as `steps` builds it: each body's thickness, each cut's sketch and depth, and each
+    /// part's move into the drawer. The sweep reads the model from here, not from the spec, so a
+    /// mistake in `steps` is found.
+    struct Built {
+        thick: std::collections::HashMap<String, f64>,
+        cuts: Vec<(String, f64)>,
+        moves: std::collections::HashMap<String, M>,
+    }
+
+    fn built(s: &Spec, pl: &Plan) -> Built {
+        let mut b = Built { thick: Default::default(), cuts: Vec::new(), moves: Default::default() };
+        for (cmd, p) in steps(s, pl, true) {
+            match (cmd.as_str(), p["operation"].as_str()) {
+                ("solid.extrude", Some("new_body")) => {
+                    for n in p["body_names"].as_array().unwrap() {
+                        b.thick.insert(n.as_str().unwrap().to_string(), p["distance"].as_f64().unwrap());
+                    }
+                }
+                ("solid.extrude", Some("cut")) => b.cuts.push((p["sketch"].as_str().unwrap().to_string(), p["distance"].as_f64().unwrap())),
+                ("solid.move", _) => {
+                    let m: M = serde_json::from_value(p["matrix"].clone()).unwrap();
+                    b.moves.insert(p["bodies"][0].as_str().unwrap().to_string(), m);
+                }
+                _ => {}
+            }
+        }
+        b
+    }
+
+    /// A world point in a part's sheet coordinates, through a move.
+    fn to_sheet(m: &M, q: [f64; 3]) -> [f64; 3] {
         let d = [q[0] - m[0][3], q[1] - m[1][3], q[2] - m[2][3]];
         // The rotation's inverse is its transpose.
-        let [x, y, z] = [0, 1, 2].map(|c| m[0][c] * d[0] + m[1][c] * d[1] + m[2][c] * d[2]);
+        [0, 1, 2].map(|c| m[0][c] * d[0] + m[1][c] * d[1] + m[2][c] * d[2])
+    }
+
+    fn in_sketch(pl: &Plan, sketch: &str, x: f64, y: f64) -> bool {
+        match sketch {
+            DADOS => pl.dados.iter().any(|c| in_poly(c, x, y)),
+            GROOVES => pl.grooves.iter().any(|c| in_poly(c, x, y)),
+            HOLES => pl.holes.iter().any(|h| (h.at[0] - x).hypot(h.at[1] - y) < h.diameter / 2.0),
+            _ => false,
+        }
+    }
+
+    /// Whether part `p` of the model as built holds the world point `q`: its prism, its thickness
+    /// as extruded, moved as the model moves it, less every cut at the depth the model cuts it.
+    fn holds(pl: &Plan, b: &Built, p: &Part, q: [f64; 3]) -> bool {
+        let [x, y, z] = to_sheet(&b.moves[&body(p)], q);
         let (lo, hi) = p
             .outline
             .iter()
             .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| ([lo[0].min(q[0]), lo[1].min(q[1])], [hi[0].max(q[0]), hi[1].max(q[1])]));
-        if z > 0.0 || z < -p.thick || x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || !in_poly(&p.outline, x, y) {
+        if z > 0.0 || z < -b.thick[&body(p)] || x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || !in_poly(&p.outline, x, y) {
             return false;
         }
-        if let crate::joints::Joint::Dado { depth, .. } = s.joint
-            && z > -depth
-            && pl.dados.iter().any(|c| in_poly(c, x, y))
-        {
-            return false;
-        }
-        if z > -s.bottom.depth && pl.grooves.iter().any(|c| in_poly(c, x, y)) {
-            return false;
-        }
-        !pl.holes.iter().any(|h| (h.at[0] - x).hypot(h.at[1] - y) < h.diameter / 2.0)
+        !b.cuts.iter().any(|(sketch, depth)| z > -depth && in_sketch(pl, sketch, x, y))
     }
 
-    /// Points through each of the four corner joints, assembled, that are in the wrong number of
-    /// parts: where the walls should be, exactly one; elsewhere, none. Left out, as cut on purpose:
-    /// the bottom's groove band, below a raised or notched back at the back corners.
-    fn corner_faults(s: &Spec, pl: &Plan) -> Vec<String> {
+    /// Whether the drawer as designed has wood at `q`, from the spec's own sizes: the sides' and the
+    /// front's and back's walls (a slid-in bottom's back standing on it, the slide's notches out of
+    /// the back's ends), less the grooves and rabbets, and less the dados where nothing fills them;
+    /// and the bottom in its grooves, its play shared. `ideal` is the plan drawn without corner
+    /// relief, for the grooves' and dados' drawn extent.
+    fn wants(s: &Spec, ideal: &Plan, q: [f64; 3]) -> bool {
         let (w, d, h, t, sb) = (s.width, s.depth, s.height, s.thickness, s.joint.setback());
-        let band = (s.bottom.height - 0.2, s.bottom.height + s.bottom_thickness + 0.2);
-        let back = pl.parts.iter().find(|p| p.name == "Back").unwrap();
-        let back_z = placement(s, back).1[2] + back.notch.map_or(0.0, |n| n.1) + 0.2;
-        let mut out = Vec::new();
-        let (step, levels) = (0.53, 47);
+        let [x, y, z] = q;
+        if z < 0.0 || z > h {
+            return false;
+        }
+        let (gd, gh, bt, play) = (s.bottom.depth, s.bottom.height, s.bottom_thickness, s.bottom.play);
+        let slid = s.bottom.fit == Fit::SlideIn;
+        let back_z = if slid { s.bottom.top(bt) } else { 0.0 };
+        let part = |n: &str| ideal.parts.iter().find(|p| p.name == n).unwrap();
+        // The cuts as designed, through each part's placement, at the spec's depths.
+        let cut = |p: &Part, sketch: &str, depth: f64| {
+            let [u, v, zz] = to_sheet(&assembly_matrix(s, p, [0.0; 3]), q);
+            // A cut takes wood from its own part only.
+            zz <= 0.0 && zz > -depth && in_poly(&p.outline, u, v) && in_sketch(ideal, sketch, u, v)
+        };
+        let dd = match s.joint {
+            crate::joints::Joint::Dado { depth, .. } => depth,
+            _ => 0.0,
+        };
+        let side = if x < w / 2.0 { part("Left side") } else { part("Right side") };
+        let (in_front, in_back) = (y > sb && y < sb + t, y > d - sb - t && y < d - sb);
+        let cross = if y < d / 2.0 { part("Front") } else { part("Back") };
+        let side_ok = (x < t || x > w - t) && y > 0.0 && y < d && !cut(side, DADOS, dd);
+        let back = part("Back");
+        let notched = back.notch.is_some_and(|(n, nh)| {
+            let fx = (w - back.length) / 2.0;
+            (x < fx + n || x > fx + back.length - n) && z < back_z + nh
+        });
+        let cross_ok = x > 0.0 && x < w && (in_front || (in_back && z > back_z && !notched));
+        // Who holds the point, where the walls cross at a corner: the side, but in a dado the
+        // front's or back's tongue, and in a box joint the part whose finger band it is (the
+        // sides the first, third…). Only the holder's own groove leaves it empty.
+        let cross_band = match s.joint {
+            crate::joints::Joint::Box { count } => (x < t || x > w - t) && (in_front || in_back) && (z / (h / count as f64)).floor() as u32 % 2 == 1,
+            _ => false,
+        };
+        let walls = if side_ok && !cross_band {
+            !cut(side, GROOVES, gd)
+        } else if cross_ok {
+            !cut(cross, GROOVES, gd)
+        } else {
+            false
+        };
+        // The bottom, as designed.
+        let (bx0, bx1) = (t - gd + play / 2.0, w - t + gd - play / 2.0);
+        let by0 = sb + t - gd + play / 2.0;
+        let by1 = if slid { d - sb } else { d - sb - t + gd - play / 2.0 };
+        let bottom = x > bx0 && x < bx1 && y > by0 && y < by1 && z > gh && z < gh + bt;
+        walls || bottom
+    }
+
+    /// Whether the world point is within a dogbone's reach of an inside corner of a part's outline
+    /// or of a dado, as drawn without relief: a void corner relief cuts on purpose.
+    fn relieved(s: &Spec, ideal: &Plan, q: [f64; 3]) -> bool {
+        if !s.relief {
+            return false;
+        }
+        let (r, at) = crate::geom::dogbone(s.bit / 2.0);
+        let reach = r + at + 0.05;
+        ideal.parts.iter().any(|p| {
+            let [u, v, z] = to_sheet(&assembly_matrix(s, p, [0.0; 3]), q);
+            if z > 0.0 || z < -p.thick {
+                return false;
+            }
+            // An outline's dogbones are at its inside corners; a pocket's at any of its corners.
+            let close = |c: &[f64; 2]| (c[0] - u).hypot(c[1] - v) < reach;
+            crate::geom::inside_corners(&p.outline).iter().zip(&p.outline).any(|(&inside, c)| inside && close(c))
+                || ideal.dados.iter().flatten().any(close)
+        })
+    }
+
+    /// The heights the sweep samples: evenly up the box, and either side of every edge the parts'
+    /// outlines, the grooves and the notches have, so a fault between two levels is found.
+    fn levels(s: &Spec, ideal: &Plan) -> Vec<f64> {
+        let h = s.height;
+        let mut z: Vec<f64> = (0..47).map(|k| 0.093 + (h - 0.2) * k as f64 / 46.0).collect();
+        let mut edges = vec![s.bottom.height, s.bottom.height + s.bottom_thickness, s.bottom.top(s.bottom_thickness)];
+        for p in ideal.parts.iter().filter(|p| p.name != "Bottom") {
+            let z0 = placement(s, p).1[2];
+            edges.extend(p.outline.iter().map(|q| q[1] - p.at[1] + z0));
+            edges.extend(p.notch.map(|(_, nh)| z0 + nh));
+        }
+        for d in &ideal.dados {
+            edges.extend(d.iter().map(|q| q[1] - ideal.parts[0].at[1]));
+        }
+        for e in edges {
+            z.extend([e - 0.15, e + 0.15].into_iter().filter(|v| *v > 0.0 && *v < h));
+        }
+        z.sort_by(f64::total_cmp);
+        z.dedup_by(|a, b| (*a - *b).abs() < 0.05);
+        z
+    }
+
+    /// Points through each of the four corner joints of the model as built that are in the wrong
+    /// number of parts: where the drawer as designed has wood, exactly one (a dogbone's void
+    /// excused); elsewhere, none.
+    fn corner_faults(s: &Spec, pl: &Plan, b: &Built) -> Vec<String> {
+        let mut flat = s.clone();
+        flat.relief = false;
+        let ideal = plan(&flat, [0.0, 0.0]);
+        let (w, d, t, sb) = (s.width, s.depth, s.thickness, s.joint.setback());
+        // Finer than the 1 mm faults the sweep must find.
+        let step = 0.75;
         let span = |lo: f64, len: f64| (0..).map(move |i| lo + 0.137 + i as f64 * step).take_while(move |v| *v < lo + len);
-        for (xs, ys, at_back) in [(0.0, 0.0, false), (w - 2.0 * t, 0.0, false), (0.0, d - sb - 2.0 * t, true), (w - 2.0 * t, d - sb - 2.0 * t, true)]
-        {
-            for k in 0..levels {
-                let z = 0.093 + (h - 0.2) * k as f64 / (levels - 1) as f64;
-                if z > band.0 && z < band.1 || at_back && z < back_z {
-                    continue;
-                }
+        // The model's moves place the drawer beside the layout.
+        let o = assembly_origin(s, pl);
+        let mut out = Vec::new();
+        for z in levels(s, &ideal) {
+            for (xs, ys) in [(0.0, 0.0), (w - 2.0 * t, 0.0), (0.0, d - sb - 2.0 * t), (w - 2.0 * t, d - sb - 2.0 * t)] {
                 for x in span(xs, 2.0 * t) {
                     for y in span(ys, sb + 2.0 * t) {
-                        let side = x < t || x > w - t;
-                        let cross = (y > sb && y < sb + t) || (y > d - sb - t && y < d - sb);
-                        let want = usize::from(side || cross);
-                        let got = pl.parts.iter().filter(|p| holds(s, pl, p, [x, y, z])).count();
-                        if got != want {
+                        let q = [x, y, z];
+                        let want = usize::from(wants(s, &ideal, q));
+                        let got = pl.parts.iter().filter(|p| holds(pl, b, p, [x + o[0], y + o[1], z + o[2]])).count();
+                        if got != want && !(got == 0 && relieved(s, &ideal, q)) {
                             out.push(format!("({x:.2}, {y:.2}, {z:.2}) in {got} parts, wants {want}"));
                         }
                     }
@@ -305,53 +434,117 @@ mod tests {
         out
     }
 
+    fn sweep(form: &Value) -> (usize, Vec<String>) {
+        let s = Spec::from_form(form).unwrap();
+        let pl = plan(&s, [0.0, 0.0]);
+        let f = corner_faults(&s, &pl, &built(&s, &pl));
+        (1, f)
+    }
+
     #[test]
     fn every_corner_joint_closes_with_no_gap_and_no_overlap() {
         let mut checked = 0;
-        for joint in ["dado", "box", "butt"] {
-            for blind in [false, true] {
-                if blind && joint != "dado" {
-                    continue;
-                }
-                for fit in ["groove", "slide_in", "rabbet"] {
-                    for slide in ["none", "blum_563h"] {
-                        for fingers in ["3", "4", "5"] {
-                            if fingers != "5" && joint != "box" {
-                                continue;
+        // Two sizes: 15 mm parts with the bottom on the job; the inch defaults, the bottom on its
+        // own sheet, with other dado sizes.
+        let sizes = [
+            json!({"units": "mm", "width": "400", "height": "150", "depth": "457", "thickness": "15", "bottom_thickness": "15"}),
+            json!({"dado_depth": "3/16", "dado_setback": "3/8"}),
+        ];
+        for size in &sizes {
+            for joint in ["dado", "box", "butt"] {
+                for blind in [false, true] {
+                    if blind && joint != "dado" {
+                        continue;
+                    }
+                    for fit in ["groove", "slide_in", "rabbet"] {
+                        for slide in ["none", "blum_563h"] {
+                            for fingers in ["3", "4", "5"] {
+                                if fingers != "5" && joint != "box" {
+                                    continue;
+                                }
+                                for relief in [false, true] {
+                                    let mut form = size.clone();
+                                    for (k, v) in [
+                                        ("joint", json!(joint)),
+                                        ("dado_blind", json!(blind)),
+                                        ("bottom_fit", json!(fit)),
+                                        ("slide", json!(slide)),
+                                        ("fingers", json!(fingers)),
+                                        ("corner_relief", json!(relief)),
+                                    ] {
+                                        form[k] = v;
+                                    }
+                                    if Spec::from_form(&form).is_err() {
+                                        continue;
+                                    }
+                                    let (n, faults) = sweep(&form);
+                                    assert!(faults.is_empty(), "{form}: {} faults, first {:?}", faults.len(), &faults[..faults.len().min(3)]);
+                                    checked += n;
+                                }
                             }
-                            let form = json!({"units": "mm", "joint": joint, "dado_blind": blind, "bottom_fit": fit, "slide": slide, "fingers": fingers,
-                                "width": "400", "height": "150", "depth": "457", "thickness": "15", "bottom_thickness": "15", "corner_relief": false});
-                            let Ok(s) = Spec::from_form(&form) else { continue };
-                            let pl = plan(&s, [0.0, 0.0]);
-                            let faults = corner_faults(&s, &pl);
-                            assert!(faults.is_empty(), "{form}: {} faults, first {:?}", faults.len(), &faults[..faults.len().min(3)]);
-                            checked += 1;
                         }
                     }
                 }
             }
         }
-        assert!(checked >= 20, "{checked}");
+        assert!(checked >= 80, "{checked}");
+    }
+
+    /// The outline with a notch 1 mm into its end at `far`: on the end's edge that crosses `band`,
+    /// over that band; or, with none, over the middle fifth of the end's longest edge.
+    fn notch_end(outline: &[[f64; 2]], far: f64, band: (f64, f64)) -> Vec<[f64; 2]> {
+        let n = outline.len();
+        let edges: Vec<usize> = (0..n).filter(|&i| (outline[i][0] - far).abs() < 1e-9 && (outline[(i + 1) % n][0] - far).abs() < 1e-9).collect();
+        let span = |i: usize| (outline[i][1].min(outline[(i + 1) % n][1]), outline[i][1].max(outline[(i + 1) % n][1]));
+        let (i, lo, hi) = edges.iter().find(|&&i| span(i).0 < band.0 && span(i).1 > band.1).map(|&i| (i, band.0, band.1)).unwrap_or_else(|| {
+            let i = *edges.iter().max_by(|&&a, &&b| (span(a).1 - span(a).0).total_cmp(&(span(b).1 - span(b).0))).unwrap();
+            let (a, b) = span(i);
+            (i, a + 0.4 * (b - a), a + 0.6 * (b - a))
+        });
+        let up = outline[(i + 1) % n][1] > outline[i][1];
+        let (first, second) = if up { (lo, hi) } else { (hi, lo) };
+        let mut out = outline[..=i].to_vec();
+        out.extend([[far, first], [far - 1.0, first], [far - 1.0, second], [far, second]]);
+        out.extend_from_slice(&outline[i + 1..]);
+        out
     }
 
     #[test]
-    fn the_corner_check_finds_a_short_tongue_a_short_finger_and_a_wide_drawer() {
+    fn the_corner_check_finds_short_ends_wide_drawers_and_deep_cuts() {
         for joint in ["dado", "box", "butt"] {
-            let form = json!({"units": "mm", "joint": joint, "width": "400", "height": "150", "depth": "457", "thickness": "15", "bottom_thickness": "15", "corner_relief": false});
-            let s = Spec::from_form(&form).unwrap();
-            // The front's left end (its far end on the sheet, as it is turned) 1 mm short.
-            let mut pl = plan(&s, [0.0, 0.0]);
-            let front = pl.parts.iter_mut().find(|p| p.name == "Front").unwrap();
-            let far = front.outline.iter().map(|q| q[0]).fold(f64::MIN, f64::max);
-            for q in front.outline.iter_mut().filter(|q| (q[0] - far).abs() < 1e-9) {
-                q[0] -= 1.0;
+            for relief in [false, true] {
+                let form = json!({"units": "mm", "joint": joint, "width": "400", "height": "150", "depth": "457", "thickness": "15", "bottom_thickness": "15", "corner_relief": relief});
+                let s = Spec::from_form(&form).unwrap();
+                // The front's far end 1 mm short, all the way up; then only over part of one of its
+                // end's edges (the one across the bottom's groove where there is one).
+                for whole in [true, false] {
+                    let mut pl = plan(&s, [0.0, 0.0]);
+                    let b = built(&s, &pl);
+                    let front = pl.parts.iter_mut().find(|p| p.name == "Front").unwrap();
+                    let far = front.outline.iter().map(|q| q[0]).fold(f64::MIN, f64::max);
+                    front.outline = if whole {
+                        front.outline.iter().map(|q| if (q[0] - far).abs() < 1e-9 { [q[0] - 1.0, q[1]] } else { *q }).collect()
+                    } else {
+                        let band = (front.at[1] + s.bottom.height, front.at[1] + s.bottom.height + s.bottom_thickness);
+                        notch_end(&front.outline, far, band)
+                    };
+                    assert!(!corner_faults(&s, &pl, &b).is_empty(), "{joint}, relief {relief}: a short front end (all the way up: {whole})");
+                }
+                // The sides 1 mm out: a drawer 2 mm wide.
+                let mut wide = s.clone();
+                wide.width += 2.0;
+                let pl = plan(&s, [0.0, 0.0]);
+                let b = built(&wide, &pl);
+                let mut faults = corner_faults(&s, &pl, &b);
+                assert!(!faults.is_empty(), "{joint}, relief {relief}: the sides 1 mm out");
+                // The model's cuts 1 mm deeper than designed, a change in `steps` only.
+                let mut deep = built(&s, &pl);
+                for c in &mut deep.cuts {
+                    c.1 += 1.0;
+                }
+                faults = corner_faults(&s, &pl, &deep);
+                assert!(!faults.is_empty(), "{joint}, relief {relief}: cuts 1 mm deep");
             }
-            assert!(!corner_faults(&s, &pl).is_empty(), "{joint}: a short front end");
-            // The sides 1 mm apart from where they go: a drawer 2 mm wide.
-            let mut wide = Spec::from_form(&form).unwrap();
-            wide.width += 2.0;
-            let pl = plan(&s, [0.0, 0.0]);
-            assert!(!corner_faults(&wide, &pl).is_empty(), "{joint}: the sides out by 1 mm");
         }
     }
 

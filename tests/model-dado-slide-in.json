@@ -15,7 +15,10 @@
     "reply": {
       "result": {
         "overlaps": [],
-        "gaps": []
+        "gaps": [],
+        "warnings": [
+          "with the bottom slid in, the back's dados are open for 28.7 mm below the back: they show from below and behind"
+        ]
       }
     }
   }

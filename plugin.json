@@ -603,7 +603,7 @@
             },
             "model_assembled": {
               "title": "Assemble the drawer",
-              "description": "Also put a copy of each part where it goes in the drawer, beside the layout, the bottom in its grooves, and check the joints: parts that overlap, and parts that should meet and don't, are listed in the reply's warnings",
+              "description": "Also put a copy of each part where it goes in the drawer, beside the layout, the bottom in its grooves, and check the joints: parts that overlap, and mating parts that don't touch (each side with the front and back, the bottom with each part holding it), are listed in the reply's warnings",
               "type": "boolean",
               "default": true,
               "x-solidcraft-visible-when": {

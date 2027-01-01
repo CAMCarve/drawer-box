@@ -71,7 +71,7 @@ S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 S = "3D Model"
 f("create_model", S, "Make a 3D model", "Build each part as a solid with its dados, grooves and holes cut, named DB Left side, DB Front…; running it again replaces them", type="boolean", default=True)
-f("model_assembled", S, "Assemble the drawer", "Also put a copy of each part where it goes in the drawer, beside the layout, the bottom in its grooves, and check the joints: parts that overlap, and parts that should meet and don't, are listed in the reply's warnings", type="boolean", default=True, **{"x-solidcraft-visible-when": {"field": "create_model", "eq": True}})
+f("model_assembled", S, "Assemble the drawer", "Also put a copy of each part where it goes in the drawer, beside the layout, the bottom in its grooves, and check the joints: parts that overlap, and mating parts that don't touch (each side with the front and back, the bottom with each part holding it), are listed in the reply's warnings", type="boolean", default=True, **{"x-solidcraft-visible-when": {"field": "create_model", "eq": True}})
 S = "Toolpaths"
 TP = {"x-solidcraft-visible-when": {"field": "create_toolpaths", "eq": True}}
 f("create_toolpaths", S, "Create toolpaths", "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, the part labels engraved, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller", type="boolean", default=True)

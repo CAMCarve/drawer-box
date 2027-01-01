@@ -62,7 +62,7 @@ dados, the bottom's grooves (or rabbets) and the front's holes cut to their dept
 With **Assemble the drawer** on (the default), a copy of each part (`DB Assembled …`) is put where it
 goes in the drawer, beside the layout: the front and back in their dados or between the sides, the
 bottom in its grooves, a slid-in bottom's back standing on it. The run then checks every pair of
-parts: those that overlap, and those that should meet and don't, are listed in the reply
+parts: those that overlap, and mating parts that don't touch, are listed in the reply
 (`overlaps`, `gaps`) and its warnings. A re-run replaces the model.
 
 ## Toolpaths

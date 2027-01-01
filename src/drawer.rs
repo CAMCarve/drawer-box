@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 pub const INCH: f64 = 25.4;
 
 /// Lengths are in mm throughout.
+#[derive(Clone)]
 pub struct Spec {
     /// Inches (the form's units) or millimetres, for what the reply says.
     pub inches: bool,
