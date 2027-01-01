@@ -780,8 +780,10 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
                 notes.push("the drawer's show face".to_string());
             }
             if let Some((n, h)) = p.notch {
+                // With corner relief, the notches' inside corners are dogboned like the joints'.
+                let corners = if s.relief { "dogboned, as the joints' are" } else { "rounded to the bit's radius" };
                 notes.push(format!(
-                    "notched {} long by {} high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius",
+                    "notched {} long by {} high at each bottom corner, for the slides; the notches' inside corners are {corners}",
                     s.show(n),
                     s.show(h)
                 ));
@@ -970,11 +972,15 @@ mod notch_tests {
         assert!(o.contains(&[x + 370.0 - 20.0, y]) && o.contains(&[x + 370.0 - 20.0, y + 13.0]), "{o:?}");
         assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline.len() == 4));
         let list = cut_list(&s, &p);
-        assert!(
-            list[2]["notes"].as_str().unwrap().starts_with(
-                "notched 20 mm long by 13 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius"
-            )
-        );
+        assert!(list[2]["notes"].as_str().unwrap().starts_with(
+            "notched 20 mm long by 13 mm high at each bottom corner, for the slides; the notches' inside corners are rounded to the bit's radius"
+        ));
+        // With corner relief, they are dogboned: the note says so, and the outline has them.
+        let mut r = s.clone();
+        r.relief = true;
+        let rp = plan(&r, [0.0, 0.0]).parts;
+        assert!(rp[3].outline.len() > o.len(), "the notches' dogbones are drawn");
+        assert!(cut_list(&r, &rp)[2]["notes"].as_str().unwrap().contains("the notches' inside corners are dogboned, as the joints' are"));
         assert_eq!(
             list[3]["notes"],
             "cut from its own 6.35 mm sheet: drawn below the job's material; fitted 13 mm up from the sides' bottom edge, for the slides"
@@ -1229,7 +1235,7 @@ mod bottom_tests {
         let lp = plan(&low, [0.0, 0.0]);
         assert_eq!(lp.parts[3].notch, Some((23.0, 3.0)));
         assert!(cut_list(&low, &lp.parts)[2]["notes"].as_str().unwrap().starts_with(
-            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius; "
+            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the notches' inside corners are dogboned, as the joints' are; "
         ));
     }
 
