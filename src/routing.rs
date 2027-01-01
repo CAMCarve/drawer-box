@@ -45,6 +45,10 @@ const TAB_SPACING: f64 = 150.0;
 /// How far a drill goes past the part's underside, so its point clears the hole.
 pub const DRILL_PAST: f64 = 1.0;
 
+/// How far a hole's diameter may be from its drill's and be drilled by it: the drill's diameter
+/// filter. Two hole sizes closer than twice this are one size, drilled once.
+const SIZE_TOLERANCE: f64 = 0.01;
+
 /// One of the design's tools, as the run sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DesignTool {
@@ -59,11 +63,13 @@ pub struct DesignTool {
 }
 
 /// The design's tools, as `routing.list` holds them (empty when the design has none).
+/// The run's own bits are left out: they follow the form's sizes, so picking one would freeze them.
 pub fn design_tools(list: &Value) -> Vec<DesignTool> {
     list["tools"]
         .as_array()
         .map(|ts| {
             ts.iter()
+                .filter(|t| !t["name"].as_str().is_some_and(is_own))
                 .map(|t| DesignTool {
                     id: t["id"].as_str().unwrap_or_default().to_string(),
                     name: t["name"].as_str().unwrap_or_default().to_string(),
@@ -77,6 +83,11 @@ pub fn design_tools(list: &Value) -> Vec<DesignTool> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A bit the run owns: named `DB_…`.
+pub fn is_own(name: &str) -> bool {
+    name.starts_with(crate::PREFIX)
 }
 
 /// The Cutting tool field's pick: None for the form's own bit ("none", or "auto" before the dialog
@@ -124,7 +135,8 @@ pub fn drills(s: &Spec) -> Vec<(&'static str, &'static str, f64)> {
     let screw = s.front.screws.map(|sc| sc.diameter);
     let pull = matches!(s.front.pull, crate::front::Pull::Knob | crate::front::Pull::Handle { .. }).then_some(s.front.pull_diameter);
     match (screw, pull) {
-        (Some(a), Some(b)) if (a - b).abs() < 1e-6 => vec![(SCREW_DRILL, "Front Holes", a)],
+        // Within both filters' width, a drill's filter would take the other's holes too.
+        (Some(a), Some(b)) if (a - b).abs() <= 2.0 * SIZE_TOLERANCE + 1e-9 => vec![(SCREW_DRILL, "Front Holes", (a + b) / 2.0)],
         (a, b) => a.map(|d| (SCREW_DRILL, "Screw Holes", d)).into_iter().chain(b.map(|d| (PULL_DRILL, "Pull Holes", d))).collect(),
     }
 }
@@ -150,13 +162,8 @@ pub fn used(s: &Spec, tool: Option<&DesignTool>) -> Vec<String> {
 
 /// "DB - Dados (0.25 in deep)": the depth in the form's units.
 pub fn depth_name(name: &str, depth: f64, inches: bool) -> String {
-    let d = if inches {
-        let v = format!("{:.4}", depth / INCH);
-        let v = v.trim_end_matches('0');
-        format!("{} in", v.strip_suffix('.').map_or(v.to_string(), |w| format!("{w}.0")))
-    } else {
-        format!("{depth:.1} mm")
-    };
+    let trim = |v: String| v.trim_end_matches('0').trim_end_matches('.').to_string();
+    let d = if inches { format!("{} in", trim(format!("{:.4}", depth / INCH))) } else { format!("{} mm", trim(format!("{depth:.2}"))) };
     format!("{PREFIX}{name} ({d} deep)")
 }
 
@@ -215,7 +222,7 @@ pub fn cuts(s: &Spec, plan: &Plan, tool: &str) -> Vec<Cut> {
         for (drill, what, d) in drills(s) {
             let name = depth_name(what, depth, s.inches);
             let params = json!({ "name": name.clone(), "tool": drill, "depth": depth, "peck": 2.0, "full_retract": true,
-                "min_diameter": d - 0.01, "max_diameter": d + 0.01 });
+                "min_diameter": d - SIZE_TOLERANCE, "max_diameter": d + SIZE_TOLERANCE });
             v.push(Cut { command: "routing.toolpath.drill", name, sketch: HOLES, params, off: false });
         }
     }
@@ -256,8 +263,21 @@ pub fn gap_warning(s: &Spec) -> Option<String> {
     })
 }
 
-/// What the run says of the bottom's profile on its own sheet.
-pub fn bottom_note(s: &Spec, plan: &Plan) -> Option<String> {
+/// What the run says of its toolpaths: the drills going past the material on purpose, and the
+/// bottom's profile on its own sheet.
+pub fn notes(s: &Spec, plan: &Plan) -> Vec<String> {
+    let mut out = Vec::new();
+    if !plan.holes.is_empty() {
+        out.push(format!(
+            "the holes are drilled {} past the parts' underside so the drill's point clears them: G-code export warns that they cut into the bed. Cut on a spoilboard",
+            s.show(DRILL_PAST)
+        ));
+    }
+    out.extend(bottom_note(s, plan));
+    out
+}
+
+fn bottom_note(s: &Spec, plan: &Plan) -> Option<String> {
     plan.parts.iter().any(|p| !p.on_job).then(|| {
         format!(
             "the bottom's profile is written turned off, {} deep, off the job's material: cut the bottom from its own {} sheet, with a job of that thickness",
@@ -317,7 +337,7 @@ mod tests {
     #[test]
     fn butt_corners_have_no_dados_and_a_rabbet_is_named() {
         let n = names(json!({"joint": "butt", "bottom_fit": "rabbet", "bottom_thickness": "12.7", "front_style": "integral", "units": "mm"}));
-        assert_eq!(n, ["DB - Bottom Rabbets (6.3 mm deep)", "DB - Parts Profile (12.7 mm deep)"]);
+        assert_eq!(n, ["DB - Bottom Rabbets (6.35 mm deep)", "DB - Parts Profile (12.7 mm deep)"]);
     }
 
     #[test]
@@ -339,6 +359,38 @@ mod tests {
         let integral = spec(json!({"front_style": "integral", "pull": "knob"}));
         assert_eq!(drills(&integral), vec![(PULL_DRILL, "Pull Holes", 4.7625)]);
         assert!(drills(&spec(json!({"front_style": "integral"}))).is_empty());
+    }
+
+    #[test]
+    fn hole_sizes_within_the_filters_are_drilled_once() {
+        let close = spec(
+            json!({"units": "mm", "width": "400", "height": "150", "thickness": "15", "pull": "knob", "pull_diameter": "4.765", "screw_diameter": "4.7625"}),
+        );
+        let one = drills(&close);
+        assert!(one.len() == 1 && (one[0].2 - 4.76375).abs() < 1e-9, "{one:?}");
+        let c = cuts(&close, &plan(&close, [0.0, 0.0]), MILL);
+        let d = c.iter().find(|c| c.command == "routing.toolpath.drill").unwrap();
+        let (lo, hi) = (d.params["min_diameter"].as_f64().unwrap(), d.params["max_diameter"].as_f64().unwrap());
+        assert!(lo <= 4.7625 && hi >= 4.765, "one drill takes both");
+        // Further apart, the two filters don't meet.
+        let apart = spec(
+            json!({"units": "mm", "width": "400", "height": "150", "thickness": "15", "pull": "knob", "pull_diameter": "4.7835", "screw_diameter": "4.7625"}),
+        );
+        let c = cuts(&apart, &plan(&apart, [0.0, 0.0]), MILL);
+        let f: Vec<(f64, f64)> = c
+            .iter()
+            .filter(|c| c.command == "routing.toolpath.drill")
+            .map(|c| (c.params["min_diameter"].as_f64().unwrap(), c.params["max_diameter"].as_f64().unwrap()))
+            .collect();
+        assert_eq!(f.len(), 2);
+        assert!(f[0].1 < f[1].0, "{f:?}");
+    }
+
+    #[test]
+    fn the_runs_own_bits_are_not_design_tools() {
+        let list = json!({"tools": [{"id": "a", "name": "DB_EndMill", "kind": "end_mill", "diameter": 3.175, "numbers": []},
+            {"id": "b", "name": "1/4 in end mill", "kind": "end_mill", "diameter": 6.35, "numbers": []}]});
+        assert_eq!(design_tools(&list).iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["1/4 in end mill"]);
     }
 
     #[test]
@@ -380,7 +432,8 @@ mod tests {
     fn depths_are_named_in_the_forms_units() {
         assert_eq!(depth_name("Dados", 6.35, true), "DB - Dados (0.25 in deep)");
         assert_eq!(depth_name("Dados", 4.7625, true), "DB - Dados (0.1875 in deep)");
-        assert_eq!(depth_name("Dados", 25.4, true), "DB - Dados (1.0 in deep)");
-        assert_eq!(depth_name("Dados", 6.0, false), "DB - Dados (6.0 mm deep)");
+        assert_eq!(depth_name("Dados", 25.4, true), "DB - Dados (1 in deep)");
+        assert_eq!(depth_name("Dados", 6.0, false), "DB - Dados (6 mm deep)");
+        assert_eq!(depth_name("Dados", 6.35, false), "DB - Dados (6.35 mm deep)");
     }
 }

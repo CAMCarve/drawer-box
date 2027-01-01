@@ -73,7 +73,9 @@ Joint bit diameter. The holes are drilled with the run's own drills, `DB_ScrewDr
 matching starter tool, as Lightbox Frame's do. **Material** sets the job's material. Each pocket
 is one toolpath with one tool.
 
-A re-run deletes the last run's toolpaths, sketches and drawings first.
+A re-run deletes the last run's toolpaths, sketches and drawings first. The run's own bits stay in the design, to be reused
+and set to the form's sizes by the next run; they are never offered as a Cutting tool. The holes are
+drilled 1 mm past the parts' underside, so cut on a spoilboard.
 
 ## Slides
 

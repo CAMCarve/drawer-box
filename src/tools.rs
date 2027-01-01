@@ -34,11 +34,13 @@ pub struct Tool {
 }
 
 /// The design's tools with their data, as `routing.list` holds them.
+/// The run's own `DB_…` bits are left out: they follow the form's sizes, so they are never offered.
 pub fn design_tools(list: &Value) -> Vec<Tool> {
     list["tools"]
         .as_array()
         .map(|ts| {
             ts.iter()
+                .filter(|t| !t["name"].as_str().is_some_and(crate::routing::is_own))
                 .map(|t| {
                     let cutting = t["cutting"].as_array().into_iter().flatten().map(|c| Cutting {
                         material: c["material"].as_str().unwrap_or_default().to_string(),
@@ -388,7 +390,9 @@ mod tests {
         let tool = &manifest["$defs"]["tool"];
         assert_eq!(tool["x-solidcraft-choices"], "hook");
         assert!(tool.get("oneOf").is_none() && tool.get("enum").is_none());
-        assert_eq!(tool["default"], "none", "a run with no tool picked uses the form's bit");
+        assert_eq!(tool["default"], "none", "the engraving tool's, for the part labels (#7)");
+        let mill = &manifest["$defs"]["end_mill"];
+        assert_eq!((mill["x-solidcraft-choices"].as_str(), mill["default"].as_str()), (Some("hook"), Some("auto")), "the Cutting tool's");
         assert_eq!(manifest["min_host_version"], "0.65.0", "the native routing commands need 0.65.0");
     }
 

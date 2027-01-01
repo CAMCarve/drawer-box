@@ -312,7 +312,7 @@ impl Spec {
         // The side's lip in front of the front (and behind the back) shows too.
         (self.groove_start("Left side") < self.joint.setback() - 1e-9).then(|| {
             format!(
-                "the bottom's {what} is too deep ({}) to stop out of sight in the sides with the {} joint bit: it runs out through their ends and shows. Make it no deeper than {}",
+                "the bottom's {what} is too deep ({}) to stop out of sight in the sides with the {} cutting bit: it runs out through their ends and shows. Make it no deeper than {}",
                 self.show(self.bottom.depth),
                 self.show(self.bit),
                 self.show(most.max(0.0))
@@ -558,7 +558,7 @@ fn grooves(s: &Spec, parts: &[Part]) -> Vec<Vec<P>> {
 pub fn relief_warning(plan: &Plan) -> Option<String> {
     (plan.unrelieved > 0).then(|| {
         format!(
-            "{} too tight for a dogbone the joint bit's size: pare {} square by hand",
+            "{} too tight for a dogbone the cutting bit's size: pare {} square by hand",
             if plan.unrelieved == 1 { "1 inside corner is".to_string() } else { format!("{} inside corners are", plan.unrelieved) },
             if plan.unrelieved == 1 { "it" } else { "them" }
         )
@@ -597,7 +597,11 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
                 notes.push("the drawer's show face".to_string());
             }
             if let Some((n, h)) = p.notch {
-                notes.push(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
+                notes.push(format!(
+                    "notched {} long by {} high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius",
+                    s.show(n),
+                    s.show(h)
+                ));
             }
             if p.name == "Bottom" && !p.on_job {
                 notes.push(format!("cut from its own {} sheet: drawn below the job's material", s.show(p.thick)));
@@ -769,7 +773,10 @@ mod notch_tests {
         assert!(o.contains(&[x + 370.0 - 20.0, y]) && o.contains(&[x + 370.0 - 20.0, y + 13.0]), "{o:?}");
         assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline.len() == 4));
         let list = cut_list(&s, &p);
-        assert_eq!(list[2]["notes"], "notched 20 mm long by 13 mm high at each bottom corner, for the slides");
+        assert_eq!(
+            list[2]["notes"],
+            "notched 20 mm long by 13 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius"
+        );
         assert_eq!(
             list[3]["notes"],
             "cut from its own 6.35 mm sheet: drawn below the job's material; fitted 13 mm up from the sides' bottom edge, for the slides"
@@ -1025,7 +1032,7 @@ mod bottom_tests {
         assert_eq!(lp.parts[3].notch, Some((23.0, 3.0)));
         assert_eq!(
             cut_list(&low, &lp.parts)[2]["notes"],
-            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides"
+            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius"
         );
     }
 

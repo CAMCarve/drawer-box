@@ -1,0 +1,17 @@
+{
+  "entry": "drawer-box",
+  "description": "The same design with the Cutting tool left as it is: it defaults to the design's 1/8 in end mill",
+  "design": "design-shop-tool.sc",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "cut_with": [
+          "Shop 1/8 in end mill",
+          "DB_ScrewDrill"
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

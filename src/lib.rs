@@ -161,7 +161,10 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let (mut warnings, slide) = spec.slide.check(&spec);
     warnings.extend(spec.notch_warning());
     warnings.extend(drawer::relief_warning(&plan));
-    warnings.extend(spec.gap_warning());
+    // With toolpaths, the profile's bit needs the wider gap: that warning says it (below).
+    if !(toolpaths && routing::gap_warning(&spec).is_some()) {
+        warnings.extend(spec.gap_warning());
+    }
     warnings.extend(spec.finger_notch_warning());
     warnings.extend(spec.recess_warning());
     warnings.extend(spec.groove_warning());
@@ -260,7 +263,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         out["cut_with"] = json!(used);
         out["speeds_and_feeds"] = json!(BitPlan::lines(&bits.copied, &used));
         out["material"] = json!(material.is_named().then_some(&material.name));
-        out["toolpath_notes"] = json!(routing::bottom_note(&spec, &plan).into_iter().collect::<Vec<_>>());
+        out["toolpath_notes"] = json!(routing::notes(&spec, &plan));
     }
     out["warnings"] = json!(warnings);
     Ok(out)

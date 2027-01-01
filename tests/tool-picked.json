@@ -1,0 +1,19 @@
+{
+  "entry": "drawer-box",
+  "description": "A design with its own 1/8 in end mill, picked as the Cutting tool: every pocket and the profile cut with it, and the run adds no end mill of its own",
+  "design": "design-shop-tool.sc",
+  "params": {
+    "cut_tool": "Shop 1/8 in end mill"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "cut_with": [
+          "Shop 1/8 in end mill",
+          "DB_ScrewDrill"
+        ],
+        "warnings": []
+      }
+    }
+  }
+}
