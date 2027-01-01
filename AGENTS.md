@@ -48,3 +48,5 @@ while a copy differs from that repository's `main`.
 
 `src/geom.rs` is a trimmed, hand-made copy of Lightbox Frame's `geom.rs` (and its dogbone size from `frame.rs`).
 `check-shared.sh` can't compare it: when Lightbox's dogbone or relief code changes, copy the change here by hand.
+`src/font.rs` is a hand copy of Lightbox Frame's `font.rs` too, its strokes as plain point lists; `src/tools.rs`
+(the dialog's Tool fields) is adapted from Lightbox Frame's.

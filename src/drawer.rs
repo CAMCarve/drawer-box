@@ -4,6 +4,7 @@
 
 use crate::bottom::{self, Bottom, Fit};
 use crate::craft::plugin::types::PluginError;
+use crate::font;
 use crate::front::{self, Front, Hole, Style};
 use crate::geom::{P, RUN_PAST, dogbone, inside_corners, polygon, relieve};
 use crate::joints::{Band, Joint, Sizes, notched};
@@ -38,6 +39,8 @@ pub struct Spec {
     pub bottom: Bottom,
     /// The front's style and pull.
     pub front: Front,
+    /// Each part's name engraved on its inside face: the text's height and the engraving's depth.
+    pub labels: Option<(f64, f64)>,
     /// The end mill the joints are cut with: the dogbones are sized for it.
     pub bit: f64,
     /// Dogbones in the inside corners a square part seats in.
@@ -84,6 +87,7 @@ impl Spec {
             bit: positive(p, "joint_bit", 3.175, k)?,
             relief: form::flag(p, "corner_relief", true)?,
             gap: at_least_0(p, "gap", 12.7, k)?,
+            labels: None,
         };
         if by_opening {
             // A clearance left out is the slide's, as the form fills it in, else the form's own.
@@ -147,6 +151,14 @@ impl Spec {
             }
         }
         s.front = Front::from_form(p, k, &s.front_on(), |v| s.show(v))?;
+        if form::flag(p, "labels_enable", false)? {
+            let (h, d) = (positive(p, "label_height", 12.7, k)?, positive(p, "label_depth", 0.79375, k)?);
+            let thinnest = s.thickness.min(s.bottom_thickness);
+            if d >= thinnest {
+                return Err(bad("label_depth", format!("must be less than the thinnest part ({})", s.show(thinnest))));
+            }
+            s.labels = Some((h, d));
+        }
         Ok(s)
     }
 
@@ -410,7 +422,75 @@ pub struct Plan {
     pub grooves: Vec<Vec<P>>,
     /// The holes drilled through the front, where they are on the material.
     pub holes: Vec<Hole>,
+    /// The part labels' strokes on the job's material, and the bottom's when it is on its own sheet.
+    pub labels: Vec<Vec<P>>,
+    pub bottom_label: Vec<Vec<P>>,
     pub unrelieved: usize,
+}
+
+/// Open strokes, each a run of lines.
+pub type Strokes = Vec<Vec<P>>;
+
+/// Each part's label.
+fn label_text(name: &str) -> &'static str {
+    match name {
+        "Left side" => "LEFT SIDE",
+        "Right side" => "RIGHT SIDE",
+        "Front" => "FRONT",
+        "Back" => "BACK",
+        _ => "BOTTOM",
+    }
+}
+
+/// Where a part's label is centred, in the part's own terms, or why it doesn't fit: along its
+/// middle and up the face between the bottom's groove and the top (or a finger pull's cutout). On
+/// the front, a label that would cross a hole moves a quarter of the way along.
+fn label_at(s: &Spec, p: &Part, h: f64) -> Result<P, String> {
+    let text = label_text(p.name);
+    let w = font::width(text, h);
+    let (floor, top) = match p.name {
+        "Bottom" => (0.0, p.width),
+        "Back" if s.bottom.fit == Fit::SlideIn => (0.0, p.width),
+        "Front" => (s.bottom.top(s.bottom_thickness), p.width - s.front.cutout().map_or(0.0, |(_, d)| d)),
+        _ => (s.bottom.top(s.bottom_thickness), p.width),
+    };
+    // Room round the text for the joints at the ends, and the engraving tool's width.
+    let (room_along, room_up) = (p.length - 2.0 * (s.thickness + s.joint.setback()), top - floor);
+    if w > room_along - s.bit || h > room_up - s.bit {
+        return Err(format!(
+            "{} labels don't fit the {}: it has {} along and {} up for them. Make the label height smaller",
+            s.show(h),
+            p.name.to_lowercase(),
+            s.show((room_along - s.bit).max(0.0)),
+            s.show((room_up - s.bit).max(0.0))
+        ));
+    }
+    let y = (floor + top) / 2.0;
+    let clear = |x: f64| {
+        s.front_holes().iter().all(|o| {
+            let (r, m) = (o.diameter / 2.0, s.bit / 2.0);
+            let dx = (o.at[0] - x).abs() - w / 2.0 - m;
+            let dy = (o.at[1] - y).abs() - h / 2.0 - m;
+            dx > r || dy > r
+        })
+    };
+    let xs = if p.name == "Front" { vec![p.length / 2.0, p.length / 4.0, 3.0 * p.length / 4.0] } else { vec![p.length / 2.0] };
+    xs.into_iter()
+        .find(|&x| clear(x) || p.name != "Front")
+        .map(|x| [x, y])
+        .ok_or_else(|| "the front's label meets its holes wherever it goes: make the label height smaller, or turn the labels off".to_string())
+}
+
+/// The labels' strokes for the parts as laid out, or why they don't fit.
+pub fn labels(s: &Spec, parts: &[Part]) -> Result<(Strokes, Strokes), String> {
+    let Some((h, _)) = s.labels else { return Ok((Vec::new(), Vec::new())) };
+    let (mut on, mut off) = (Vec::new(), Vec::new());
+    for p in parts {
+        let [x, y] = label_at(s, p, h)?;
+        let strokes = font::centred(label_text(p.name), [p.at[0] + x, p.at[1] + y], h);
+        if p.on_job { on.extend(strokes) } else { off.extend(strokes) }
+    }
+    Ok((on, off))
 }
 
 /// A part's outline with a cutout `w` wide and `d` deep down from the middle of its top edge, at
@@ -518,7 +598,9 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
         .filter(|p| p.name == "Front")
         .flat_map(|p| s.front_holes().into_iter().map(move |h| Hole { at: [p.at[0] + h.at[0], p.at[1] + h.at[1]], diameter: h.diameter }))
         .collect();
-    Plan { parts, dados, grooves, holes, unrelieved }
+    // Labels that don't fit are refused by `Spec::from_form`'s caller before the plan is drawn.
+    let (labels, bottom_label) = labels(s, &parts).unwrap_or_default();
+    Plan { parts, dados, grooves, holes, labels, bottom_label, unrelieved }
 }
 
 /// The bottom's groove (or rabbet) in each part that holds it, on its inside face: from the
@@ -1206,5 +1288,56 @@ mod front_tests {
         assert!(list[1].get("notes").is_none(), "a box front is no show face");
         let i = Spec::from_form(&form(json!({"joint": "butt"}))).unwrap();
         assert_eq!(cut_list(&i, &plan(&i, [0.0, 0.0]).parts)[1]["notes"], "the drawer's show face");
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    fn bounds(strokes: &[Vec<P>]) -> ([f64; 2], [f64; 2]) {
+        strokes
+            .iter()
+            .flatten()
+            .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]))
+    }
+
+    #[test]
+    fn labels_are_off_by_default_and_on_each_part_when_asked() {
+        let s = Spec::from_form(&json!({})).unwrap();
+        assert!(s.labels.is_none());
+        assert!(plan(&s, [0.0, 0.0]).labels.is_empty());
+        let s = Spec::from_form(&json!({"labels_enable": true})).unwrap();
+        assert_eq!(s.labels, Some((12.7, 0.79375)));
+        let pl = plan(&s, [0.0, 0.0]);
+        // The default 1/4 in bottom is on its own sheet: its label goes with it.
+        assert!(!pl.labels.is_empty() && !pl.bottom_label.is_empty());
+        // Each on-job part's label sits inside its outline, above the bottom's groove.
+        for p in pl.parts.iter().filter(|p| p.on_job) {
+            let [x, y] = label_at(&s, p, 12.7).unwrap();
+            let strokes = font::centred(label_text(p.name), [p.at[0] + x, p.at[1] + y], 12.7);
+            let (lo, hi) = bounds(&strokes);
+            assert!(lo[0] > p.at[0] + s.thickness && hi[0] < p.at[0] + p.length - s.thickness, "{} along", p.name);
+            assert!(lo[1] > p.at[1] + s.bottom.top(s.bottom_thickness) && hi[1] < p.at[1] + p.width, "{} up", p.name);
+        }
+    }
+
+    #[test]
+    fn labels_that_dont_fit_or_cut_too_deep_are_refused() {
+        let Err(err) = Spec::from_form(&json!({"labels_enable": true, "label_depth": "1/2"})) else { panic!("a label as deep as the sides") };
+        assert!(matches!(err, PluginError::InvalidInput(ref f) if f.field == "label_depth"), "{err}");
+        let s = Spec::from_form(&json!({"labels_enable": true, "label_height": "4"})).unwrap();
+        let e = labels(&s, &plan(&s, [0.0, 0.0]).parts).unwrap_err();
+        assert!(e.contains("don't fit"), "{e}");
+    }
+
+    #[test]
+    fn the_fronts_label_moves_off_its_holes() {
+        // A knob centred on the front: the label moves a quarter of the way along.
+        let s = Spec::from_form(&json!({"labels_enable": true, "front_style": "integral", "pull": "knob", "pull_diameter": "1/2"})).unwrap();
+        let pl = plan(&s, [0.0, 0.0]);
+        let front = pl.parts.iter().find(|p| p.name == "Front").unwrap();
+        let [x, _] = label_at(&s, front, 12.7).unwrap();
+        assert!((x - front.length / 4.0).abs() < 1e-9, "{x}");
     }
 }

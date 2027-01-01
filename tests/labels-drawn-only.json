@@ -1,0 +1,16 @@
+{
+  "entry": "drawer-box",
+  "description": "Part labels on with toolpaths off: the labels are drawn, and no engraving tool is needed",
+  "params": {
+    "labels_enable": true,
+    "create_toolpaths": false
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "toolpaths": [],
+        "warnings": []
+      }
+    }
+  }
+}

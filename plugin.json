@@ -41,6 +41,7 @@
       "routing.toolpath.enable",
       "routing.toolpath.pocket",
       "routing.toolpath.profile",
+      "routing.toolpath.quick_engrave",
       "routing.toolpath.regenerate",
       "sketch.circle.center",
       "sketch.create",
@@ -556,6 +557,33 @@
                 "eq": "finger"
               }
             },
+            "labels_enable": {
+              "title": "Engraved part labels",
+              "description": "Each part's name (LEFT SIDE, RIGHT SIDE, FRONT, BACK, BOTTOM) engraved on its inside face in single-stroke capitals, between the bottom's groove and the top, clear of the joints and the front's holes. With toolpaths, engraved by the Engraving tool",
+              "x-solidcraft-section": "Part Labels",
+              "type": "boolean",
+              "default": false
+            },
+            "label_height": {
+              "title": "Text height",
+              "description": "The capitals' height: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "field": "labels_enable",
+                "eq": true
+              }
+            },
+            "label_depth": {
+              "title": "Engrave depth",
+              "description": "How deep the labels are cut: less than the thinnest part: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/32 in",
+              "x-solidcraft-visible-when": {
+                "field": "labels_enable",
+                "eq": true
+              }
+            },
             "gap": {
               "title": "Gap between parts",
               "description": "Space between the parts laid out, and round them to the material's edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
@@ -565,7 +593,7 @@
             },
             "create_toolpaths": {
               "title": "Create toolpaths",
-              "description": "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller",
+              "description": "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, the part labels engraved, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller",
               "x-solidcraft-section": "Toolpaths",
               "type": "boolean",
               "default": true
@@ -577,6 +605,23 @@
               "x-solidcraft-visible-when": {
                 "field": "create_toolpaths",
                 "eq": true
+              }
+            },
+            "engrave_tool": {
+              "title": "Engraving tool",
+              "description": "The tool the part labels are engraved with, from the design's routing tools: V-bits, ball noses and tapered ball noses are offered. Required with the labels on: the labels' toolpath must name an engraving tool",
+              "$ref": "#/$defs/tool",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": true
+                  },
+                  {
+                    "field": "labels_enable",
+                    "eq": true
+                  }
+                ]
               }
             },
             "material": {

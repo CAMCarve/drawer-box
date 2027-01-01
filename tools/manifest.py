@@ -62,12 +62,18 @@ choice("pull_at", S, "Pull height", "centre", [("centre", "Centred up the front"
 length("pull_drop", S, "Pull below the top", "1 1/2 in", "The pull's holes' centre below the front's top edge", **{"x-solidcraft-visible-when": {"all": [PULLED["x-solidcraft-visible-when"], {"field": "pull_at", "eq": "top"}]}})
 length("finger_width", S, "Finger pull width", "3 in", "The cutout's width, centred along the front's top edge", **FINGER)
 length("finger_depth", S, "Finger pull depth", "3/4 in", "How far down from the top edge the cutout goes. The profile rounds its bottom corners with the bit", **FINGER)
+S = "Part Labels"
+f("labels_enable", S, "Engraved part labels", "Each part's name (LEFT SIDE, RIGHT SIDE, FRONT, BACK, BOTTOM) engraved on its inside face in single-stroke capitals, between the bottom's groove and the top, clear of the joints and the front's holes. With toolpaths, engraved by the Engraving tool", type="boolean", default=False)
+LB = {"x-solidcraft-visible-when": {"field": "labels_enable", "eq": True}}
+length("label_height", S, "Text height", "1/2 in", "The capitals' height", **LB)
+length("label_depth", S, "Engrave depth", "1/32 in", "How deep the labels are cut: less than the thinnest part", **LB)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 S = "Toolpaths"
 TP = {"x-solidcraft-visible-when": {"field": "create_toolpaths", "eq": True}}
-f("create_toolpaths", S, "Create toolpaths", "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller", type="boolean", default=True)
+f("create_toolpaths", S, "Create toolpaths", "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, the part labels engraved, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller", type="boolean", default=True)
 f("cut_tool", S, "Cutting tool", "The end mill that pockets the grooves and dados and cuts the parts out, from the design's routing tools (the ones the Routing tab holds): only end mills are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Defaults to the design's 1/8\" end mill. None: the Joint bit diameter, in Corners. The front's holes are drilled with the run's own drills, at the holes' sizes", **{"$ref": "#/$defs/end_mill", **TP})
+f("engrave_tool", S, "Engraving tool", "The tool the part labels are engraved with, from the design's routing tools: V-bits, ball noses and tapered ball noses are offered. Required with the labels on: the labels' toolpath must name an engraving tool", **{"$ref": "#/$defs/tool", "x-solidcraft-visible-when": {"all": [TP["x-solidcraft-visible-when"], LB["x-solidcraft-visible-when"]]}})
 f("material", S, "Material", "The material the job is cut from, out of Routing's material database. Starts on the job's; picking another changes the job's, for every toolpath in the design, and the reply names the others it affects. The line under the field says which bits have no cutting data for it", **{"$ref": "#/$defs/material", **TP})
 man = {
  "id": "drawer-box", "name": "CAMCarve Drawer Box", "version": "0.1.0", "min_host_version": "0.65.0",
@@ -81,7 +87,7 @@ man = {
   "module": "drawerbox.wasm",
   "commands": sorted(["document.inspect", "routing.job_setup", "routing.library.list", "routing.list", "routing.material.list", "routing.tool.add", "routing.tool.delete",
                       "routing.tool.edit", "routing.toolpath.delete", "routing.toolpath.drill", "routing.toolpath.enable", "routing.toolpath.pocket",
-                      "routing.toolpath.profile", "routing.toolpath.regenerate", "sketch.circle.center", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
+                      "routing.toolpath.profile", "routing.toolpath.quick_engrave", "routing.toolpath.regenerate", "sketch.circle.center", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
   "limits": {"fuel": 100000000000, "memory_mib": 128, "deadline_ms": 30000},
   "entries": [{
    "name": "drawer-box", "kind": "command", "effect": "edit", "dialog_hook": True,

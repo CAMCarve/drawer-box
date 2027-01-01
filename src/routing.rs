@@ -23,6 +23,9 @@ pub const DADOS: &str = "DB_Dados";
 pub const GROOVES: &str = "DB_Grooves";
 pub const BOTTOM: &str = "DB_Bottom";
 pub const HOLES: &str = "DB_Holes";
+/// The part labels' strokes on the job's material, and the bottom's on its own sheet.
+pub const LABELS: &str = "DB_Labels";
+pub const BOTTOM_LABEL: &str = "DB_BottomLabel";
 
 /// The bits the run owns, under names it owns: the end mill for a Cutting tool of None, and the
 /// drills for the front's holes. Added when the design does not have them, set to the form's
@@ -35,7 +38,10 @@ pub const PULL_DRILL: &str = "DB_PullDrill";
 pub const MILLS: &[&str] = &["end_mill", "bull_nose"];
 
 /// Each Tool field of the dialog, with the tool kinds its operations take.
-pub const TOOL_FIELDS: [(&str, &[&str]); 1] = [("cut_tool", MILLS)];
+/// The tool kinds that can engrave the part labels: cutters that leave a readable line.
+pub const ENGRAVE: &[&str] = &["v_bit", "ball_nose", "tapered_ball_nose"];
+
+pub const TOOL_FIELDS: [(&str, &[&str]); 2] = [("cut_tool", MILLS), ("engrave_tool", ENGRAVE)];
 
 /// Holding tabs on the profile, as Lightbox Frame's: 8 mm long, 3 mm thick, one every 150 mm.
 const TAB_LENGTH: f64 = 8.0;
@@ -99,6 +105,22 @@ pub fn tool_key(p: &Value) -> Option<String> {
 /// The design tool `key` picks — by name, then id, then its number on a machine — checked to be
 /// an end mill. None: the form's bit.
 pub fn picked<'a>(tools: &'a [DesignTool], key: Option<&str>) -> Result<Option<&'a DesignTool>, PluginError> {
+    pick(tools, key, "cut_tool", MILLS, "the pockets and the profile need an end mill")
+}
+
+/// The Engraving tool field's pick, with the labels on and toolpaths made: required, since the
+/// labels' toolpath must name one (as Lightbox Frame's owner ruled, 2026-12-16).
+pub fn engrave_tool<'a>(s: &Spec, tools: &'a [DesignTool], p: &Value) -> Result<Option<&'a DesignTool>, PluginError> {
+    if s.labels.is_none() {
+        return Ok(None);
+    }
+    let key = p["engrave_tool"].as_str().map(str::trim).filter(|k| !k.is_empty() && *k != "none" && *k != "auto");
+    pick(tools, key, "engrave_tool", ENGRAVE, "the part labels need a V-bit or ball nose")?
+        .map(Some)
+        .ok_or_else(|| bad("engrave_tool", "Part labels: pick an engraving tool for the labels — a V-bit or ball nose from the Tool Database"))
+}
+
+fn pick<'a>(tools: &'a [DesignTool], key: Option<&str>, field: &str, kinds: &[&str], need: &str) -> Result<Option<&'a DesignTool>, PluginError> {
     let Some(key) = key else { return Ok(None) };
     let t = tools
         .iter()
@@ -106,15 +128,15 @@ pub fn picked<'a>(tools: &'a [DesignTool], key: Option<&str>) -> Result<Option<&
         .or_else(|| tools.iter().find(|t| t.id == key))
         .or_else(|| tools.iter().find(|t| t.numbers.iter().any(|n| format!("T{n}").eq_ignore_ascii_case(key))))
         .ok_or_else(|| {
-            let have: Vec<String> = tools.iter().filter(|t| MILLS.contains(&t.kind.as_str())).map(|t| t.name.clone()).collect();
+            let have: Vec<String> = tools.iter().filter(|t| kinds.contains(&t.kind.as_str())).map(|t| t.name.clone()).collect();
             let have = if have.is_empty() { "none of the design's tools can".to_string() } else { format!("these can: {}", have.join(", ")) };
-            bad("cut_tool", format!("there's no tool {key} in the design; {have}"))
+            bad(field, format!("there's no tool {key} in the design; {have}"))
         })?;
-    if !MILLS.contains(&t.kind.as_str()) {
-        return Err(bad("cut_tool", format!("{} is a {}: the pockets and the profile need an end mill", t.name, t.kind.replace('_', " "))));
+    if !kinds.contains(&t.kind.as_str()) {
+        return Err(bad(field, format!("{} is a {}: {need}", t.name, t.kind.replace('_', " "))));
     }
-    if t.diameter <= 0.0 {
-        return Err(bad("cut_tool", format!("{} has no diameter in the design", t.name)));
+    if t.diameter <= 0.0 && kinds == MILLS {
+        return Err(bad(field, format!("{} has no diameter in the design", t.name)));
     }
     Ok(Some(t))
 }
@@ -153,10 +175,11 @@ pub fn own_bits(s: &Spec, tool: Option<&DesignTool>) -> Vec<OwnBit> {
     out
 }
 
-/// The tools a run cuts with, by name: the end mill's, then the drills'.
-pub fn used(s: &Spec, tool: Option<&DesignTool>) -> Vec<String> {
+/// The tools a run cuts with, by name: the end mill's, the drills', then the engraving tool's.
+pub fn used(s: &Spec, tool: Option<&DesignTool>, engrave: Option<&DesignTool>) -> Vec<String> {
     let mut out = vec![tool.map_or_else(|| MILL.to_string(), |t| t.name.clone())];
     out.extend(drills(s).into_iter().map(|(name, ..)| name.to_string()));
+    out.extend(engrave.map(|t| t.name.clone()));
     out
 }
 
@@ -169,7 +192,8 @@ pub fn depth_name(name: &str, depth: f64, inches: bool) -> String {
 
 /// One toolpath the run asks for: the command that makes it, its name, the sketch it cuts (every
 /// closed shape in it: a drill's diameter filter picks its own holes), its parameters less
-/// `sources`, and whether it is written turned off.
+/// `sources`, whether it is written turned off, and whether it follows the sketch's open curves
+/// (the labels' strokes) rather than its closed shapes.
 #[derive(Debug)]
 pub struct Cut {
     pub command: &'static str,
@@ -177,6 +201,12 @@ pub struct Cut {
     pub sketch: &'static str,
     pub params: Value,
     pub off: bool,
+    pub curves: bool,
+}
+
+/// The sketch's recorded curve ids, as a toolpath's source: the lines the label engrave follows.
+pub fn picked_curves(sketch: u64, curves: &[String]) -> Value {
+    json!([{ "type": "curves", "sketch": sketch, "curves": curves }])
 }
 
 /// Every closed profile of a sketch, as a toolpath's source.
@@ -187,7 +217,7 @@ pub fn all_profiles(sketch: u64) -> Value {
 fn pocket(name: String, sketch: &'static str, depth: f64, tool: &str) -> Cut {
     let params =
         json!({ "name": name.clone(), "tool": tool, "depth": depth, "style": "offset", "allowance": 0.0, "final_pass": 0.0, "ramp_angle_deg": 0.0 });
-    Cut { command: "routing.toolpath.pocket", name, sketch, params, off: false }
+    Cut { command: "routing.toolpath.pocket", name, sketch, params, off: false, curves: false }
 }
 
 fn profile(name: String, sketch: &'static str, depth: f64, tool: &str, off: bool) -> Cut {
@@ -203,12 +233,12 @@ fn profile(name: String, sketch: &'static str, depth: f64, tool: &str, off: bool
     } else {
         params["tabs"] = json!(0);
     }
-    Cut { command: "routing.toolpath.profile", name, sketch, params, off }
+    Cut { command: "routing.toolpath.profile", name, sketch, params, off, curves: false }
 }
 
 /// The run's toolpaths, in cutting order, cut with `tool` (a picked design tool's name, or the
 /// run's own end mill's).
-pub fn cuts(s: &Spec, plan: &Plan, tool: &str) -> Vec<Cut> {
+pub fn cuts(s: &Spec, plan: &Plan, tool: &str, engrave: Option<&str>) -> Vec<Cut> {
     let mut v = Vec::new();
     if !plan.grooves.is_empty() {
         let what = if s.bottom.fit == Fit::Rabbet { "Bottom Rabbets" } else { "Bottom Grooves" };
@@ -223,7 +253,20 @@ pub fn cuts(s: &Spec, plan: &Plan, tool: &str) -> Vec<Cut> {
             let name = depth_name(what, depth, s.inches);
             let params = json!({ "name": name.clone(), "tool": drill, "depth": depth, "peck": 2.0, "full_retract": true,
                 "min_diameter": d - SIZE_TOLERANCE, "max_diameter": d + SIZE_TOLERANCE });
-            v.push(Cut { command: "routing.toolpath.drill", name, sketch: HOLES, params, off: false });
+            v.push(Cut { command: "routing.toolpath.drill", name, sketch: HOLES, params, off: false, curves: false });
+        }
+    }
+    // The labels, engraved before the parts are cut free, with the picked engraving tool: never
+    // the cutting bit. `engrave_tool` refuses labels without one, so it is always there with them.
+    if let (Some((_, depth)), Some(e)) = (s.labels, engrave) {
+        for (what, sketch, have, off) in
+            [("Part Labels Engrave", LABELS, &plan.labels, false), ("Bottom Label Engrave (own sheet)", BOTTOM_LABEL, &plan.bottom_label, true)]
+        {
+            if !have.is_empty() {
+                let name = depth_name(what, depth, s.inches);
+                let params = json!({ "name": name.clone(), "tool": e, "depth": depth, "fill": "none" });
+                v.push(Cut { command: "routing.toolpath.quick_engrave", name, sketch, params, off, curves: true });
+            }
         }
     }
     v.push(profile(depth_name("Parts Profile", s.thickness, s.inches), PARTS, s.thickness, tool, false));
@@ -298,7 +341,7 @@ mod tests {
 
     fn names(p: Value) -> Vec<String> {
         let s = spec(p);
-        cuts(&s, &plan(&s, [0.0, 0.0]), MILL).iter().map(|c| c.name.clone()).collect()
+        cuts(&s, &plan(&s, [0.0, 0.0]), MILL, None).iter().map(|c| c.name.clone()).collect()
     }
 
     fn shop() -> Vec<DesignTool> {
@@ -325,12 +368,12 @@ mod tests {
             ]
         );
         let s = spec(json!({}));
-        let c = cuts(&s, &plan(&s, [0.0, 0.0]), MILL);
+        let c = cuts(&s, &plan(&s, [0.0, 0.0]), MILL, None);
         assert!(c[4].off && c.iter().take(4).all(|c| !c.off), "only the own sheet's profile is off");
         assert_eq!(c[3].params["tab_spacing"], 150.0);
         assert_eq!(c[4].params["tab_spacing"], 150.0, "6.35 mm is just more than twice the tabs' 3 mm");
         let thin = spec(json!({"units": "mm", "bottom_thickness": "5"}));
-        assert_eq!(cuts(&thin, &plan(&thin, [0.0, 0.0]), MILL).last().unwrap().params["tabs"], 0, "a 5 mm bottom is too thin for tabs");
+        assert_eq!(cuts(&thin, &plan(&thin, [0.0, 0.0]), MILL, None).last().unwrap().params["tabs"], 0, "a 5 mm bottom is too thin for tabs");
         assert_eq!(c[2].params["tool"], SCREW_DRILL);
     }
 
@@ -346,7 +389,7 @@ mod tests {
             json!({"units": "mm", "width": "400", "height": "150", "thickness": "15", "pull": "handle", "pull_diameter": "5", "screw_diameter": "4"}),
         );
         assert_eq!(drills(&s), vec![(SCREW_DRILL, "Screw Holes", 4.0), (PULL_DRILL, "Pull Holes", 5.0)]);
-        let c = cuts(&s, &plan(&s, [0.0, 0.0]), MILL);
+        let c = cuts(&s, &plan(&s, [0.0, 0.0]), MILL, None);
         let pull = c.iter().find(|c| c.name.starts_with("DB - Pull Holes")).unwrap();
         assert_eq!(pull.params["tool"], PULL_DRILL);
         assert!(
@@ -368,7 +411,7 @@ mod tests {
         );
         let one = drills(&close);
         assert!(one.len() == 1 && (one[0].2 - 4.76375).abs() < 1e-9, "{one:?}");
-        let c = cuts(&close, &plan(&close, [0.0, 0.0]), MILL);
+        let c = cuts(&close, &plan(&close, [0.0, 0.0]), MILL, None);
         let d = c.iter().find(|c| c.command == "routing.toolpath.drill").unwrap();
         let (lo, hi) = (d.params["min_diameter"].as_f64().unwrap(), d.params["max_diameter"].as_f64().unwrap());
         assert!(lo <= 4.7625 && hi >= 4.765, "one drill takes both");
@@ -376,7 +419,7 @@ mod tests {
         let apart = spec(
             json!({"units": "mm", "width": "400", "height": "150", "thickness": "15", "pull": "knob", "pull_diameter": "4.7835", "screw_diameter": "4.7625"}),
         );
-        let c = cuts(&apart, &plan(&apart, [0.0, 0.0]), MILL);
+        let c = cuts(&apart, &plan(&apart, [0.0, 0.0]), MILL, None);
         let f: Vec<(f64, f64)> = c
             .iter()
             .filter(|c| c.command == "routing.toolpath.drill")
@@ -384,6 +427,34 @@ mod tests {
             .collect();
         assert_eq!(f.len(), 2);
         assert!(f[0].1 < f[1].0, "{f:?}");
+    }
+
+    #[test]
+    fn labels_are_engraved_with_the_picked_tool_before_the_parts_are_cut_free() {
+        let list = json!({"tools": [{"id": "v", "name": "60 deg V-bit", "kind": "v_bit", "diameter": 12.7, "numbers": [{"machine": "", "number": 5}]},
+            {"id": "e", "name": "1/4 in end mill", "kind": "end_mill", "diameter": 6.35, "numbers": [{"machine": "", "number": 2}]}]});
+        let tools = design_tools(&list);
+        let p = json!({"labels_enable": true, "engrave_tool": "T5"});
+        let s = spec(p.clone());
+        let e = engrave_tool(&s, &tools, &p).unwrap().unwrap();
+        assert_eq!(e.name, "60 deg V-bit");
+        let c = cuts(&s, &plan(&s, [0.0, 0.0]), MILL, Some(&e.name));
+        let n: Vec<&str> = c.iter().map(|c| c.name.as_str()).collect();
+        let at = |w: &str| n.iter().position(|x| x.contains(w)).unwrap();
+        assert!(at("Screw Holes") < at("Part Labels Engrave") && at("Part Labels Engrave") < at("Parts Profile"), "{n:?}");
+        let lab = &c[at("Part Labels Engrave")];
+        assert!(lab.curves && !lab.off && lab.params["tool"] == "60 deg V-bit" && lab.params["depth"] == 0.79375);
+        assert!(c[at("Bottom Label Engrave (own sheet)")].off, "the own sheet's label goes with its profile, turned off");
+        assert_eq!(used(&s, None, Some(e)).last().unwrap(), "60 deg V-bit");
+        // None picked, or an end mill: refused on the field.
+        for bad_pick in [json!({"labels_enable": true}), json!({"labels_enable": true, "engrave_tool": "T2"})] {
+            let err = engrave_tool(&spec(bad_pick.clone()), &tools, &bad_pick).unwrap_err();
+            assert!(matches!(err, PluginError::InvalidInput(ref f) if f.field == "engrave_tool"), "{err}");
+        }
+        // Labels off: no tool needed, and no engrave.
+        let off = spec(json!({}));
+        assert!(engrave_tool(&off, &tools, &json!({})).unwrap().is_none());
+        assert!(!cuts(&off, &plan(&off, [0.0, 0.0]), MILL, None).iter().any(|c| c.curves));
     }
 
     #[test]
@@ -401,7 +472,7 @@ mod tests {
         let s = spec(with_tool(&json!({"bottom_thickness": "1/2"}), Some(t)));
         assert!((s.bit - 6.35).abs() < 1e-9);
         assert!(own_bits(&s, Some(t)).iter().all(|b| b.kind == "drill"), "the design's mill is used as it is");
-        assert_eq!(used(&s, Some(t))[0], "1/4 in end mill");
+        assert_eq!(used(&s, Some(t), None)[0], "1/4 in end mill");
         let e = picked(&shop, Some("60 deg V-bit")).err().unwrap();
         assert!(format!("{e:?}").contains("need an end mill"), "{e:?}");
         let e = picked(&shop, Some("T9")).err().unwrap();

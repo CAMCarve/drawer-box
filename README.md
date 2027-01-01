@@ -77,6 +77,20 @@ A re-run deletes the last run's toolpaths, sketches and drawings first. The run'
 and set to the form's sizes by the next run; they are never offered as a Cutting tool. The holes are
 drilled 1 mm past the parts' underside, so cut on a spoilboard.
 
+## Part labels
+
+With **Engraved part labels** on (off by default), each part's name — LEFT SIDE, RIGHT SIDE, FRONT,
+BACK, BOTTOM — is drawn on its inside face in Lightbox Frame's single-stroke capitals, in the
+`DB_Labels` sketch (`DB_BottomLabel` for a bottom on its own sheet). Each label sits along the
+part's middle, between the bottom's groove and the top, clear of the joints; the front's moves a
+quarter of the way along to miss its holes. **Text height** and **Engrave depth** size them; a label
+that doesn't fit, or an engraving as deep as the thinnest part, is refused.
+
+With toolpaths, the labels are engraved (`DB - Part Labels Engrave`) after the holes and before the
+parts are cut free, with the **Engraving tool**: a V-bit or ball nose from the design's tools,
+never the cutting bit. It is required with the labels on. The bottom's label on its own sheet is
+engraved turned off, with that sheet's profile.
+
 ## Slides
 
 The **Slides** field fills in the clearances from the slide maker's published spec sheet. Numbers
