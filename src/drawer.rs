@@ -406,6 +406,13 @@ impl Spec {
         self.relief.then(|| dogbone(self.bit / 2.0))
     }
 
+    /// How far an inside corner's dogbone reaches past the corner along either of its edges: its
+    /// centre sits off the corner on the bisector, into the cut, and its circle reaches back past
+    /// the corner's edges. None without relief.
+    fn dogbone_reach(&self) -> f64 {
+        self.relief_sizes().map_or(0.0, |(r, c)| (r - c / std::f64::consts::SQRT_2).max(0.0))
+    }
+
     /// How far a pocket's open end runs past the part's edge, relief or not: a round bit kept
     /// inside a pocket flush with the edge would leave wood in its corners there.
     pub fn run_past(&self) -> f64 {
@@ -501,16 +508,16 @@ fn label_text(name: &str) -> &'static str {
 /// fingers, the butted parts' ends; the bottom's edges in its grooves.
 fn joint_band(s: &Spec, p: &Part) -> f64 {
     let side = p.name.ends_with("side");
+    let reach = s.dogbone_reach();
     match (p.name, s.joint) {
         ("Bottom", _) => s.bottom.depth,
-        (_, Joint::Dado { depth, setback, .. }) => {
-            if side {
-                setback + s.thickness
-            } else {
-                depth
-            }
+        // A stopped dado's end, and the tongue cut back to it, have inside corners at the band's edge.
+        (_, Joint::Dado { depth, setback, stop }) => {
+            let bones = if stop.is_some() { reach } else { 0.0 };
+            if side { setback + s.thickness + bones } else { depth + bones }
         }
-        (_, Joint::Box { .. }) => s.thickness,
+        // The finger roots' inside corners.
+        (_, Joint::Box { .. }) => s.thickness + reach,
         (_, Joint::Butt) => {
             if side {
                 s.thickness
@@ -519,6 +526,20 @@ fn joint_band(s: &Spec, p: &Part) -> f64 {
             }
         }
     }
+}
+
+/// The height up a part a label may take: between the bottom's groove (or the slid-in back's
+/// foot, or the slide's notches) and the top, or a finger pull's cutout.
+fn label_room(s: &Spec, p: &Part) -> (f64, f64) {
+    // Above the slide's notches too, where they stand higher.
+    let notch = p.notch.map_or(0.0, |(_, h)| h + s.dogbone_reach());
+    let (floor, top) = match p.name {
+        "Bottom" => (s.bottom.depth, p.width - s.bottom.depth),
+        "Back" if s.bottom.fit == Fit::SlideIn => (0.0, p.width),
+        "Front" => (s.bottom.top(s.bottom_thickness), p.width - s.front.cutout().map_or(0.0, |(_, d)| d)),
+        _ => (s.bottom.top(s.bottom_thickness), p.width),
+    };
+    (floor.max(notch), top)
 }
 
 /// Where a part's label is centred, in the part's own terms, or why it doesn't fit: along its
@@ -531,12 +552,7 @@ fn label_at(s: &Spec, p: &Part, h: f64) -> Result<P, String> {
     let w = font::width(text, h);
     let m = s.bit.max(s.engrave_width) / 2.0;
     let band = joint_band(s, p);
-    let (floor, top) = match p.name {
-        "Bottom" => (s.bottom.depth, p.width - s.bottom.depth),
-        "Back" if s.bottom.fit == Fit::SlideIn => (0.0, p.width),
-        "Front" => (s.bottom.top(s.bottom_thickness), p.width - s.front.cutout().map_or(0.0, |(_, d)| d)),
-        _ => (s.bottom.top(s.bottom_thickness), p.width),
-    };
+    let (floor, top) = label_room(s, p);
     let (room_along, room_up) = ((p.length - 2.0 * band - 2.0 * m).max(0.0), (top - floor - 2.0 * m).max(0.0));
     if w > room_along || h > room_up {
         return Err(format!(
@@ -1476,19 +1492,21 @@ mod label_tests {
     #[test]
     fn every_label_keeps_clear_of_every_cut_round_it() {
         let mut placed = 0;
-        for joint in ["dado", "box", "butt"] {
+        for (joint, blind) in [("dado", false), ("dado", true), ("box", false), ("butt", false)] {
             for fit in ["groove", "slide_in", "rabbet"] {
                 for (style, pull) in [("box", "none"), ("box", "handle"), ("integral", "knob"), ("integral", "finger")] {
                     for slide in ["none", "blum_563h"] {
-                        for (width, height) in [("10", "4"), ("16", "6"), ("24", "8")] {
+                        for (width, height, engrave) in [("10", "4", 0.0), ("16", "6", 0.0), ("24", "8", 0.0), ("10", "4", 8.0), ("16", "6", 8.0)] {
                             let form = json!({"labels_enable": true, "joint": joint, "bottom_fit": fit, "front_style": style, "pull": pull, "slide": slide,
-                                "width": width, "height": height, "label_height": "3/4", "bottom_thickness": "1/2"});
-                            let Ok(s) = Spec::from_form(&form) else { continue };
+                                "width": width, "height": height, "label_height": "3/4", "bottom_thickness": "1/2", "dado_blind": blind});
+                            let Ok(mut s) = Spec::from_form(&form) else { continue };
+                            // A wide engraving cut, too: the label's margin is then its half-width.
+                            s.engrave_width = engrave;
                             let pl = plan(&s, [0.0, 0.0]);
                             if pl.label_fault.is_some() {
                                 continue;
                             }
-                            let m = s.bit / 2.0;
+                            let m = s.bit.max(s.engrave_width) / 2.0;
                             let cuts: Vec<_> = pl.dados.iter().chain(&pl.grooves).map(|c| bounds(std::slice::from_ref(c))).collect();
                             for p in &pl.parts {
                                 let [x, y] = label_at(&s, p, 19.05).unwrap();
@@ -1497,6 +1515,15 @@ mod label_tests {
                                 let at = format!("{} in {form}", p.name);
                                 // Inside the part, past the joints at its ends.
                                 let band = joint_band(&s, p);
+                                // The band holds every corner of the joints, dogbones and all, in the
+                                // height a label may take: the outline's and the dados' points.
+                                let (floor, top) = label_room(&s, p);
+                                let pts = p.outline.iter().chain(pl.dados.iter().flatten().filter(|_| p.on_job));
+                                for q in pts.map(|q| [q[0] - p.at[0], q[1] - p.at[1]]) {
+                                    if q[1] > floor + 1e-6 && q[1] < top - 1e-6 && q[0] > 1e-6 && q[0] < p.length - 1e-6 {
+                                        assert!(q[0] <= band + 1e-6 || q[0] >= p.length - band - 1e-6, "{q:?} past the band {band}: {at}");
+                                    }
+                                }
                                 assert!(lo[0] >= p.at[0] + band - 1e-6 && hi[0] <= p.at[0] + p.length - band + 1e-6, "along: {at}");
                                 assert!(lo[1] >= p.at[1] - 1e-6 && hi[1] <= p.at[1] + p.width + 1e-6, "up: {at}");
                                 // Clear of the joints' shoulders in its outline (box fingers, notches, the finger pull).
