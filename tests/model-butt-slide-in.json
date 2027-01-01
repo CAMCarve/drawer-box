@@ -1,0 +1,16 @@
+{
+  "entry": "drawer-box",
+  "description": "Butt corners with the bottom slid in under the back, which stands on it: no overlaps and no gaps",
+  "params": {
+    "joint": "butt",
+    "bottom_fit": "slide_in"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

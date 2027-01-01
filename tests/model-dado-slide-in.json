@@ -1,0 +1,25 @@
+{
+  "entry": "drawer-box",
+  "description": "Through dados with the bottom slid in under the back, which stands on it: no overlaps and no gaps",
+  "params": {
+    "joint": "dado",
+    "bottom_fit": "slide_in",
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "457",
+    "thickness": "16",
+    "bottom_thickness": "16"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "gaps": [],
+        "warnings": [
+          "with the bottom slid in, the back's dados are open for 28.7 mm below the back: they show from below and behind"
+        ]
+      }
+    }
+  }
+}

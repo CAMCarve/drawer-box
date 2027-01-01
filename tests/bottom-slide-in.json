@@ -50,7 +50,9 @@
             "notes": "cut from its own 6 mm sheet: drawn below the job's material"
           }
         ],
-        "warnings": []
+        "warnings": [],
+        "overlaps": [],
+        "gaps": []
       }
     }
   }

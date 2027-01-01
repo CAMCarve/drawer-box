@@ -1,0 +1,14 @@
+{
+  "entry": "drawer-box",
+  "description": "The 3D model off: no bodies, and no check",
+  "params": {
+    "create_model": false
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "bodies": []
+      }
+    }
+  }
+}

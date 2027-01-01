@@ -3,7 +3,7 @@
   "name": "CAMCarve Drawer Box",
   "version": "0.1.0",
   "min_host_version": "0.65.0",
-  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list and their toolpaths.",
+  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are drawn on the job's material, with a cut list, a 3D model and toolpaths.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1"
@@ -29,6 +29,7 @@
     "module": "drawerbox.wasm",
     "commands": [
       "document.inspect",
+      "inspect.clearance",
       "routing.job_setup",
       "routing.library.list",
       "routing.list",
@@ -47,6 +48,8 @@
       "sketch.create",
       "sketch.finish",
       "sketch.line",
+      "solid.extrude",
+      "solid.move",
       "timeline.delete"
     ],
     "limits": {
@@ -590,6 +593,23 @@
               "x-solidcraft-section": "Parts on the Sheet",
               "type": "string",
               "default": "1/2 in"
+            },
+            "create_model": {
+              "title": "Make a 3D model",
+              "description": "Build each part as a solid with its dados, grooves and holes cut, named DB Left side, DB Front…; running it again replaces them",
+              "x-solidcraft-section": "3D Model",
+              "type": "boolean",
+              "default": true
+            },
+            "model_assembled": {
+              "title": "Assemble the drawer",
+              "description": "Also put a copy of each part where it goes in the drawer, beside the layout, the bottom in its grooves, and check the joints: parts that overlap, and mating parts that don't touch (each side with the front and back, the bottom with each part holding it), are listed in the reply's warnings",
+              "type": "boolean",
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "create_model",
+                "eq": true
+              }
             },
             "create_toolpaths": {
               "title": "Create toolpaths",

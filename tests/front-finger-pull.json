@@ -21,7 +21,9 @@
       "result": {
         "front": "an integral front: the box's front is the show face; a finger pull cut 90 mm wide and 25 mm deep from the top",
         "front_holes": [],
-        "warnings": []
+        "warnings": [],
+        "overlaps": [],
+        "gaps": []
       }
     }
   }
