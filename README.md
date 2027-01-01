@@ -53,6 +53,30 @@ height or a set distance below the top. The holes are drawn in `DB_Holes`, and
 the reply lists them from the front's bottom-left corner. Holes that would fall in a joint, the
 groove, a cutout or each other are refused with the reason.
 
+## Toolpaths
+
+With **Create toolpaths** on (the default), the run writes the toolpaths into the design's routing
+job, each named `DB - …` with its depth and editable from the Routing tab, in cutting order:
+
+1. the bottom's grooves (or rabbets) and the dados, pocketed;
+2. the front's holes, drilled, one toolpath for each hole size;
+3. the parts cut free by an outside profile with tabs. The slides' notches are part of the back's
+   outline, so the profile cuts them.
+
+A bottom of another thickness than the sides gets its own profile, written turned off: cut it from
+its own sheet, with a job of that thickness.
+
+**Cutting tool** picks one of the design's end mills, defaulting to its 1/8 in end mill. Its
+diameter sizes the joints, dogbones and grooves. With None, the run adds its own `DB_EndMill` at the
+Joint bit diameter. The holes are drilled with the run's own drills, `DB_ScrewDrill` and
+`DB_PullDrill`, at the holes' sizes. The run's own bits take their speeds and feeds from the
+matching starter tool, as Lightbox Frame's do. **Material** sets the job's material. Each pocket
+is one toolpath with one tool.
+
+A re-run deletes the last run's toolpaths, sketches and drawings first. The run's own bits stay in the design, to be reused
+and set to the form's sizes by the next run; they are never offered as a Cutting tool. The holes are
+drilled 1 mm past the parts' underside, so cut on a spoilboard.
+
 ## Slides
 
 The **Slides** field fills in the clearances from the slide maker's published spec sheet. Numbers

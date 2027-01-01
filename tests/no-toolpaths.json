@@ -1,0 +1,15 @@
+{
+  "entry": "drawer-box",
+  "description": "Toolpaths off: the parts are drawn and listed, and no toolpath, tool or material is touched",
+  "params": {
+    "create_toolpaths": false
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "toolpaths": [],
+        "warnings": []
+      }
+    }
+  }
+}

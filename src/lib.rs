@@ -1,7 +1,7 @@
 //! SolidCraft's "CAMCarve Drawer Box" plugin: a dialog of a drawer box's sizes that draws its
-//! parts laid flat as sketches on the job's material, sized from the box or from its opening, and
-//! lists them as a cut list. Every sketch it draws is named `DB_…`; a
-//! re-run deletes the last run's first.
+//! parts laid flat as sketches on the job's material, sized from the box or from its opening,
+//! lists them as a cut list, and writes their toolpaths into the design's routing job. Every
+//! sketch it draws is named `DB_…`, every toolpath `DB - …`; a re-run deletes the last run's first.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
 wit_bindgen::generate!({ world: "drawerbox", path: "wit/plugin.wit" });
@@ -18,7 +18,16 @@ mod front;
 mod geom;
 mod job;
 mod joints;
+mod materials;
+mod own_bits;
+mod routing;
 mod slides;
+mod tools;
+
+use materials::Material;
+use own_bits::BitPlan;
+use routing::{BOTTOM, DADOS, GROOVES, HOLES, PARTS};
+use std::collections::HashMap;
 
 struct Plugin;
 
@@ -29,11 +38,6 @@ const ENTRY: &str = "drawer-box";
 
 /// Every sketch and feature this plugin makes starts with this.
 const PREFIX: &str = "DB_";
-const PARTS: &str = "DB_Parts";
-const DADOS: &str = "DB_Dados";
-const GROOVES: &str = "DB_Grooves";
-const BOTTOM: &str = "DB_Bottom";
-const HOLES: &str = "DB_Holes";
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
@@ -57,31 +61,97 @@ fn run(cmd: &str, params: &Value) -> Result<Value, PluginError> {
         .map_err(|e| PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") }))
 }
 
-/// Delete the last run's sketches and features, newest first.
-fn cleanup() -> Result<(), PluginError> {
+/// The last run's sketches and features, newest first: named `DB_…`, or a toolpath's drawing,
+/// named after its toolpath, `DB - … toolpath`.
+fn last_run() -> Result<Vec<String>, PluginError> {
     let doc = run("document.inspect", &json!({ "timeline": "summary", "bodies": false }))?;
-    if let Some(tl) = doc["timeline"].as_array() {
-        for f in tl.iter().rev() {
-            if f["name"].as_str().is_some_and(|n| n.starts_with(PREFIX)) {
-                run("timeline.delete", &json!({ "feature": f["name"] }))?;
-            }
-        }
-    }
-    Ok(())
+    Ok(doc["timeline"]
+        .as_array()
+        .map(|tl| {
+            tl.iter()
+                .rev()
+                .filter_map(|f| f["name"].as_str())
+                .filter(|n| n.starts_with(PREFIX) || n.starts_with(routing::PREFIX))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
-/// A sketch of closed outlines on the material's top.
-fn draw<'a>(name: &str, outlines: impl Iterator<Item = &'a Vec<geom::P>>) -> Result<(), PluginError> {
+/// A sketch of closed outlines on the material's top; its id.
+fn draw<'a>(name: &str, outlines: impl Iterator<Item = &'a Vec<geom::P>>) -> Result<u64, PluginError> {
     run("sketch.create", &json!({ "plane": "XY", "name": name }))?;
     for points in outlines {
         run("sketch.line", &json!({ "points": points, "closed": true }))?;
     }
-    run("sketch.finish", &json!({}))?;
-    Ok(())
+    finish()
+}
+
+fn finish() -> Result<u64, PluginError> {
+    let done = run("sketch.finish", &json!({}))?;
+    done["sketch"].as_u64().ok_or_else(|| bad("sketch.finish", "its reply has no sketch id"))
+}
+
+/// The job's machine, as `routing.list` gives it; empty when it names none.
+fn machine_of(list: &Value) -> &str {
+    list["machine_name"].as_str().map(str::trim).unwrap_or_default()
+}
+
+/// The host calls drawing takes: a create and a finish a sketch, one a shape.
+fn draw_calls(plan: &drawer::Plan) -> usize {
+    let sketch = |n: usize| if n == 0 { 0 } else { 2 + n };
+    let on = plan.parts.iter().filter(|p| p.on_job).count();
+    sketch(on) + sketch(plan.parts.len() - on) + sketch(plan.dados.len()) + sketch(plan.grooves.len()) + sketch(plan.holes.len())
+}
+
+/// The toolpath phase: the bits the run owns added or set to the form's sizes, the toolpaths
+/// written over the drawn sketches in cutting order (the own sheet's profile turned off), then
+/// computed all in one wait. A toolpath that fails to compute is said, not fatal: the drawing
+/// stands. Returns the toolpath names made.
+fn toolpath_phase(bits: &BitPlan, cuts: &[routing::Cut], drawn: &HashMap<&str, u64>, warnings: &mut Vec<String>) -> Result<Vec<String>, PluginError> {
+    for (cmd, params) in &bits.calls {
+        run(cmd, params)?;
+    }
+    let mut made = Vec::new();
+    for c in cuts {
+        let Some(&id) = drawn.get(c.sketch) else { continue };
+        let mut params = c.params.clone();
+        params["sources"] = routing::all_profiles(id);
+        run(c.command, &params)?;
+        if c.off {
+            run("routing.toolpath.enable", &json!({ "toolpath": c.name, "enabled": false }))?;
+        }
+        made.push(c.name.clone());
+    }
+    let regen = run("routing.toolpath.regenerate", &json!({ "wait": true }))?;
+    if regen["running"].as_bool().unwrap_or(false) {
+        warnings.push("a regeneration was already under way: the toolpaths are computed when it finishes".into());
+    }
+    for why in ["failed", "skipped"] {
+        for e in regen[why].as_array().into_iter().flatten() {
+            let name = e["name"].as_str().unwrap_or("a toolpath");
+            let why = e["why"].as_str().unwrap_or("no reason given");
+            warnings.push(format!("the toolpath {name} was not computed ({why})"));
+        }
+    }
+    warnings.extend(materials::cutting_warnings(&run("routing.list", &json!({}))?, |n| made.iter().any(|m| m == n)));
+    Ok(made)
 }
 
 fn build(p: &Value) -> Result<Value, PluginError> {
-    let spec = drawer::Spec::from_form(p)?;
+    let toolpaths = form::flag(p, "create_toolpaths", true)?;
+    // The design's routing job, read once (it never fails: a design with no job lists nothing):
+    // its tools are what a Tool field picks, and this plugin's toolpaths from the last run are
+    // removed by name. A picked tool sizes the joints, so it is read before the form.
+    // Read with toolpaths off too: the last run's toolpaths go with its sketches either way.
+    let list = run("routing.list", &json!({}))?;
+    let designs = routing::design_tools(&list);
+    let key = routing::tool_key(p).filter(|_| toolpaths);
+    let tool = routing::picked(&designs, key.as_deref())?;
+    let spec = drawer::Spec::from_form(&routing::with_tool(p, tool))?;
+    if toolpaths {
+        routing::check(&spec, tool)?;
+    }
     // The design's job, which the parts are laid out on: read before they are.
     let held = run("routing.job_setup", &json!({}))?;
     let corner = job::corner(&held);
@@ -91,36 +161,93 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let (mut warnings, slide) = spec.slide.check(&spec);
     warnings.extend(spec.notch_warning());
     warnings.extend(drawer::relief_warning(&plan));
-    warnings.extend(spec.gap_warning());
+    // With toolpaths, the profile's bit needs the wider gap: that warning says it (below).
+    if !(toolpaths && routing::gap_warning(&spec).is_some()) {
+        warnings.extend(spec.gap_warning());
+    }
     warnings.extend(spec.finger_notch_warning());
     warnings.extend(spec.recess_warning());
     warnings.extend(spec.groove_warning());
     warnings.extend(spec.open_dado_warning());
     warnings.extend(spec.front.warning());
     warnings.extend(job::warnings(&spec, need, &held));
-    cleanup()?;
-    if let Some(call) = job::setup_call(&spec, need, &held) {
-        run("routing.job_setup", &call)?;
+    let cut_with = tool.map_or_else(|| routing::MILL.to_string(), |t| t.name.clone());
+    let cuts = if toolpaths { routing::cuts(&spec, &plan, &cut_with) } else { Vec::new() };
+    let stale: Vec<String> = list["toolpaths"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["name"].as_str())
+        .filter(|n| n.starts_with(routing::PREFIX))
+        .map(String::from)
+        .collect();
+    let last = last_run()?;
+    // The material the toolpaths cut, and the bits the run owns with their speeds and feeds.
+    let database = if toolpaths { run("routing.material.list", &json!({}))? } else { Value::Null };
+    let job_material = Material::of_job(&list, &database);
+    let changed = if toolpaths { materials::picked(p, &job_material, &database) } else { None };
+    let own = routing::own_bits(&spec, tool);
+    let used = routing::used(&spec, tool);
+    let bits = if toolpaths {
+        let library = run("routing.library.list", &own_bits::starter_library())?;
+        own_bits::plan_bits(&own, &list, &library, changed.as_ref().unwrap_or(&job_material), machine_of(&list))
+    } else {
+        BitPlan::default()
+    };
+    // Everything the run will ask of SolidCraft, counted before it changes anything.
+    let needed = CALLS.get()
+        + stale.len()
+        + last.len()
+        + 1
+        + draw_calls(&plan)
+        + if toolpaths { bits.calls.len() + cuts.len() + cuts.iter().filter(|c| c.off).count() + 2 } else { 0 };
+    if needed > CALL_BUDGET {
+        return Err(bad(
+            "screw_count",
+            format!("this drawer takes {needed} host commands, more than a run can make ({CALL_BUDGET}): use fewer holes"),
+        ));
     }
-    draw(PARTS, parts.iter().filter(|p| p.on_job).map(|p| &p.outline))?;
+    if toolpaths {
+        warnings.extend(routing::gap_warning(&spec));
+        if let Some(to) = &changed {
+            warnings.extend(materials::change_warning(&job_material, to, &list, |n| n.starts_with(routing::PREFIX)));
+        }
+        warnings.extend(BitPlan::lines(&bits.warnings, &used));
+    }
+    for name in &stale {
+        run("routing.toolpath.delete", &json!({ "toolpath": name }))?;
+    }
+    for name in &last {
+        run("timeline.delete", &json!({ "feature": name }))?;
+    }
+    let mut setup = job::setup_call(&spec, need, &held);
+    if let Some(to) = &changed {
+        setup.get_or_insert_with(|| json!({}))["material_name"] = json!(to.name);
+    }
+    if let Some(call) = &setup {
+        run("routing.job_setup", call)?;
+    }
+    let mut drawn = HashMap::new();
+    drawn.insert(PARTS, draw(PARTS, parts.iter().filter(|p| p.on_job).map(|p| &p.outline))?);
     if !plan.dados.is_empty() {
-        draw(DADOS, plan.dados.iter())?;
+        drawn.insert(DADOS, draw(DADOS, plan.dados.iter())?);
     }
     if !plan.grooves.is_empty() {
-        draw(GROOVES, plan.grooves.iter())?;
+        drawn.insert(GROOVES, draw(GROOVES, plan.grooves.iter())?);
     }
     if !plan.holes.is_empty() {
         run("sketch.create", &json!({ "plane": "XY", "name": HOLES }))?;
         for h in &plan.holes {
             run("sketch.circle.center", &json!({ "center": h.at, "radius": h.diameter / 2.0 }))?;
         }
-        run("sketch.finish", &json!({}))?;
+        drawn.insert(HOLES, finish()?);
     }
     if parts.iter().any(|p| !p.on_job) {
-        draw(BOTTOM, parts.iter().filter(|p| !p.on_job).map(|p| &p.outline))?;
+        drawn.insert(BOTTOM, draw(BOTTOM, parts.iter().filter(|p| !p.on_job).map(|p| &p.outline))?);
     }
+    let made = if toolpaths { toolpath_phase(&bits, &cuts, &drawn, &mut warnings)? } else { Vec::new() };
     let [w, h, d] = [spec.width, spec.height, spec.depth].map(|v| spec.show(v));
-    Ok(json!({
+    let mut out = json!({
         "box": { "width": w, "height": h, "depth": d },
         "opening": spec.opening.map(|o| json!({ "width": spec.show(o[0]), "height": spec.show(o[1]), "depth": spec.show(o[2]) })),
         "slide": slide,
@@ -129,8 +256,17 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         "front": spec.front.describe(|v| spec.show(v)),
         "front_holes": spec.front_holes().iter().map(|h| json!({ "along": spec.show(h.at[0]), "up": spec.show(h.at[1]), "diameter": spec.show(h.diameter) })).collect::<Vec<_>>(),
         "cut_list": drawer::cut_list(&spec, parts),
-        "warnings": warnings,
-    }))
+        "toolpaths": made,
+    });
+    if toolpaths {
+        let material = changed.as_ref().unwrap_or(&job_material);
+        out["cut_with"] = json!(used);
+        out["speeds_and_feeds"] = json!(BitPlan::lines(&bits.copied, &used));
+        out["material"] = json!(material.is_named().then_some(&material.name));
+        out["toolpath_notes"] = json!(routing::notes(&spec, &plan));
+    }
+    out["warnings"] = json!(warnings);
+    Ok(out)
 }
 
 impl exports::craft::plugin::entry::Guest for Plugin {
@@ -149,16 +285,45 @@ impl exports::craft::plugin::entry::Guest for Plugin {
 
 impl exports::craft::plugin::dialog_provider::Guest for Plugin {
     /// The length fields' defaults in the units picked, so switching Units converts those still
-    /// at their default, and the picked slide's clearances. It only reads the form.
+    /// at their default; the picked slide's clearances; and the Cutting tool and Material fields,
+    /// from the design's routing job. It only reads the design.
     fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
         if entry != ENTRY {
             return Ok("{}".into());
         }
-        let values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        let mut values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
         let inches = form::text(&values, "units").unwrap_or("in") != "mm";
         let defaults: Value = serde_json::from_str(DEFAULTS).unwrap_or_default();
         let mut out = form::length_defaults(&defaults, inches);
         slides::hook_defaults(&values, &mut out);
+        // The Tool field and the material, from the design's routing job. The hook runs as a read
+        // entry: `routing.list` never fails, and the fields stay as the manifest has them when it
+        // cannot be read.
+        let read = |cmd: &str| run(cmd, &json!({})).unwrap_or_default();
+        if let Ok(list) = run("routing.list", &json!({})) {
+            let default = tools::default_mill(&values, &list);
+            if let Some(name) = &default {
+                values["cut_tool"] = json!(name);
+            }
+            let database = read("routing.material.list");
+            let job = Material::of_job(&list, &database);
+            let material = materials::picked(&values, &job, &database).unwrap_or_else(|| job.clone());
+            let machine = machine_of(&list);
+            if let Value::Object(tool_fields) = tools::fields(&values, &list, &material, machine) {
+                out.extend(tool_fields);
+            }
+            if let (Some(name), Some(Value::Object(field))) = (default, out.get_mut("cut_tool")) {
+                field.insert("value".into(), json!(name));
+            }
+            // The bits a run of the form as it stands would cut with; none while a field can't be read.
+            let designs = routing::design_tools(&list);
+            let (used, own) = routing::picked(&designs, routing::tool_key(&values).as_deref())
+                .and_then(|t| drawer::Spec::from_form(&routing::with_tool(&values, t)).map(|s| (routing::used(&s, t), routing::own_bits(&s, t))))
+                .unwrap_or_default();
+            let library = if own.is_empty() { Value::Null } else { run("routing.library.list", &own_bits::starter_library()).unwrap_or_default() };
+            let lacking = own_bits::plan_bits(&own, &list, &library, &material, machine).lacking_of(used, &own, &list, &material, machine);
+            out.insert("material".into(), materials::field(&job, &material, &lacking, &database));
+        }
         Ok(Value::Object(out).to_string())
     }
 }

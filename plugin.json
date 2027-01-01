@@ -3,16 +3,45 @@
   "name": "CAMCarve Drawer Box",
   "version": "0.1.0",
   "min_host_version": "0.65.0",
-  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list.",
+  "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list and their toolpaths.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1"
   ],
+  "$defs": {
+    "tool": {
+      "type": "string",
+      "default": "none",
+      "x-solidcraft-choices": "hook"
+    },
+    "end_mill": {
+      "type": "string",
+      "default": "auto",
+      "x-solidcraft-choices": "hook"
+    },
+    "material": {
+      "type": "string",
+      "default": "job",
+      "x-solidcraft-choices": "hook"
+    }
+  },
   "runtime": {
     "module": "drawerbox.wasm",
     "commands": [
       "document.inspect",
       "routing.job_setup",
+      "routing.library.list",
+      "routing.list",
+      "routing.material.list",
+      "routing.tool.add",
+      "routing.tool.delete",
+      "routing.tool.edit",
+      "routing.toolpath.delete",
+      "routing.toolpath.drill",
+      "routing.toolpath.enable",
+      "routing.toolpath.pocket",
+      "routing.toolpath.profile",
+      "routing.toolpath.regenerate",
       "sketch.circle.center",
       "sketch.create",
       "sketch.finish",
@@ -273,9 +302,25 @@
             },
             "joint_bit": {
               "title": "Joint bit diameter",
-              "description": "The end mill the joints are cut with: the dados must be wider than it, the fingers too, and the dogbones are sized for it: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The end mill the drawer is cut with, when Toolpaths › Cutting tool is None: the dados, the bottom's grooves and the fingers must be wider than it, the dogbones are sized for it, and it cuts the parts out. A picked cutting tool's diameter takes its place: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
-              "default": "1/4 in"
+              "default": "1/8 in",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "create_toolpaths",
+                    "eq": false
+                  },
+                  {
+                    "field": "cut_tool",
+                    "eq": "none"
+                  },
+                  {
+                    "field": "cut_tool",
+                    "eq": "auto"
+                  }
+                ]
+              }
             },
             "corner_relief": {
               "title": "Dogbone corner relief",
@@ -517,6 +562,31 @@
               "x-solidcraft-section": "Parts on the Sheet",
               "type": "string",
               "default": "1/2 in"
+            },
+            "create_toolpaths": {
+              "title": "Create toolpaths",
+              "description": "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller",
+              "x-solidcraft-section": "Toolpaths",
+              "type": "boolean",
+              "default": true
+            },
+            "cut_tool": {
+              "title": "Cutting tool",
+              "description": "The end mill that pockets the grooves and dados and cuts the parts out, from the design's routing tools (the ones the Routing tab holds): only end mills are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Defaults to the design's 1/8\" end mill. None: the Joint bit diameter, in Corners. The front's holes are drilled with the run's own drills, at the holes' sizes",
+              "$ref": "#/$defs/end_mill",
+              "x-solidcraft-visible-when": {
+                "field": "create_toolpaths",
+                "eq": true
+              }
+            },
+            "material": {
+              "title": "Material",
+              "description": "The material the job is cut from, out of Routing's material database. Starts on the job's; picking another changes the job's, for every toolpath in the design, and the reply names the others it affects. The line under the field says which bits have no cutting data for it",
+              "$ref": "#/$defs/material",
+              "x-solidcraft-visible-when": {
+                "field": "create_toolpaths",
+                "eq": true
+              }
             }
           }
         }

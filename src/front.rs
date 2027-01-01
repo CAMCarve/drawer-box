@@ -143,7 +143,7 @@ impl Front {
             Pull::Finger { width, depth } => {
                 if width <= on.bit || depth <= 0.0 {
                     return Err(if width <= on.bit {
-                        bad("finger_width", format!("must be wider than the joint bit ({}), which the front's profile is cut with", show(on.bit)))
+                        bad("finger_width", format!("must be wider than the cutting bit ({}), which the front's profile is cut with", show(on.bit)))
                     } else {
                         bad("finger_depth", "must be more than 0")
                     });
