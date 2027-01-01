@@ -173,20 +173,34 @@ fn toolpath_phase(
 /// Build the 3D model over the drawn sketches, and check the assembled drawer's joints. A step
 /// SolidCraft refuses stops the model with a warning: the drawings and toolpaths don't need it.
 fn build_model(s: &drawer::Spec, plan: &drawer::Plan, assemble: bool, warnings: &mut Vec<String>) -> Result<Value, PluginError> {
+    // The bodies made so far: a stopped model leaves them in the design, uncut.
+    let mut made: Vec<Value> = Vec::new();
     for (cmd, params) in model::steps(s, plan, assemble) {
         match run(&cmd, &params) {
-            Ok(_) => {}
+            Ok(_) => {
+                if params["operation"] == "new_body" {
+                    made.extend(params["body_names"].as_array().into_iter().flatten().cloned());
+                }
+            }
             Err(PluginError::CommandFailed(f)) => {
-                let what = params["name"].as_str().unwrap_or(&cmd).trim_start_matches(model::FEATURE).trim();
-                warnings.push(format!("the 3D model stopped at {what}: {}", f.reason));
-                return Ok(json!({ "bodies": [] }));
+                let what = params["name"].as_str().unwrap_or(&cmd).trim_start_matches(model::FEATURE).trim().to_lowercase();
+                warnings.push(format!("the 3D model stopped at the {what}: {}", f.reason));
+                return Ok(json!({ "bodies": made }));
             }
             Err(e) => return Err(e),
         }
     }
     let mut out = json!({ "bodies": model::body_names(plan) });
     if assemble {
-        let check = run("inspect.clearance", &model::check_params(plan))?;
+        // A check SolidCraft refuses is said, not fatal: the model and the toolpaths stand.
+        let check = match run("inspect.clearance", &model::check_params(plan)) {
+            Ok(c) => c,
+            Err(PluginError::CommandFailed(f)) => {
+                warnings.push(format!("the assembled drawer's joints were not checked: {}", f.reason));
+                return Ok(out);
+            }
+            Err(e) => return Err(e),
+        };
         let (overlaps, gaps) = model::read_check(plan, &check);
         warnings.extend(model::check_warnings(&overlaps, &gaps));
         out["assembled"] = json!(plan.parts.iter().map(model::assembled).collect::<Vec<_>>());
@@ -275,8 +289,14 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         let label_calls = usize::from(!plan.labels.is_empty()) * (2 + plan.labels.len())
             + usize::from(!plan.bottom_label.is_empty()) * (2 + plan.bottom_label.len())
             + cuts.iter().filter(|c| c.curves).map(|c| 1 + usize::from(c.off)).sum::<usize>();
-        let (field, fix) =
-            if needed - label_calls <= CALL_BUDGET { ("labels_enable", "turn the part labels off") } else { ("screw_count", "use fewer holes") };
+        let model_calls = if modelled { model::MAX_CALLS } else { 0 };
+        let (field, fix) = if needed - label_calls <= CALL_BUDGET {
+            ("labels_enable", "turn the part labels off")
+        } else if needed - model_calls <= CALL_BUDGET {
+            ("create_model", "turn the 3D model off")
+        } else {
+            ("screw_count", "use fewer holes")
+        };
         return Err(bad(field, format!("this drawer takes {needed} host commands, more than a run can make ({CALL_BUDGET}): {fix}")));
     }
     if toolpaths {
