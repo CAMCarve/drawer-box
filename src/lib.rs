@@ -14,6 +14,7 @@ use std::cell::Cell;
 mod bottom;
 mod drawer;
 mod form;
+mod front;
 mod geom;
 mod job;
 mod joints;
@@ -32,6 +33,7 @@ const PARTS: &str = "DB_Parts";
 const DADOS: &str = "DB_Dados";
 const GROOVES: &str = "DB_Grooves";
 const BOTTOM: &str = "DB_Bottom";
+const HOLES: &str = "DB_Holes";
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
@@ -94,6 +96,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     warnings.extend(spec.recess_warning());
     warnings.extend(spec.groove_warning());
     warnings.extend(spec.open_dado_warning());
+    warnings.extend(spec.front.warning());
     warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {
@@ -106,6 +109,13 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     if !plan.grooves.is_empty() {
         draw(GROOVES, plan.grooves.iter())?;
     }
+    if !plan.holes.is_empty() {
+        run("sketch.create", &json!({ "plane": "XY", "name": HOLES }))?;
+        for h in &plan.holes {
+            run("sketch.circle.center", &json!({ "center": h.at, "radius": h.diameter / 2.0 }))?;
+        }
+        run("sketch.finish", &json!({}))?;
+    }
     if parts.iter().any(|p| !p.on_job) {
         draw(BOTTOM, parts.iter().filter(|p| !p.on_job).map(|p| &p.outline))?;
     }
@@ -116,6 +126,8 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         "slide": slide,
         "joint": spec.joint.describe(|v| spec.show(v)),
         "bottom": spec.bottom.describe(|v| spec.show(v)),
+        "front": spec.front.describe(|v| spec.show(v)),
+        "front_holes": spec.front_holes().iter().map(|h| json!({ "along": spec.show(h.at[0]), "up": spec.show(h.at[1]), "diameter": spec.show(h.diameter) })).collect::<Vec<_>>(),
         "cut_list": drawer::cut_list(&spec, parts),
         "warnings": warnings,
     }))

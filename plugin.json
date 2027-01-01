@@ -13,6 +13,7 @@
     "commands": [
       "document.inspect",
       "routing.job_setup",
+      "sketch.circle.center",
       "sketch.create",
       "sketch.finish",
       "sketch.line",
@@ -326,6 +327,189 @@
               "description": "How much smaller the bottom is made than groove to groove, in total each way, so it drops in: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "1/16 in"
+            },
+            "front_style": {
+              "title": "Front",
+              "description": "Box front: a false front is screwed on later from inside, through clearance holes drilled in the box front. Integral: the box's front is the drawer's show face",
+              "x-solidcraft-section": "Front",
+              "type": "string",
+              "default": "box",
+              "oneOf": [
+                {
+                  "const": "box",
+                  "title": "Box front, for a false front"
+                },
+                {
+                  "const": "integral",
+                  "title": "Integral: the show face"
+                }
+              ]
+            },
+            "screw_count": {
+              "title": "Screws a row",
+              "description": "How many screw holes in each row, spread evenly between the insets",
+              "type": "string",
+              "default": "2",
+              "x-solidcraft-visible-when": {
+                "field": "front_style",
+                "eq": "box"
+              }
+            },
+            "screw_rows": {
+              "title": "Rows of screws",
+              "description": "1: one row, centred up the front above the bottom's groove. 2: a row near the bottom and one near the top",
+              "type": "string",
+              "default": "1",
+              "x-solidcraft-visible-when": {
+                "field": "front_style",
+                "eq": "box"
+              }
+            },
+            "screw_diameter": {
+              "title": "Screw hole diameter",
+              "description": "The screws' clearance holes, drilled through the box front: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3/16 in",
+              "x-solidcraft-visible-when": {
+                "field": "front_style",
+                "eq": "box"
+              }
+            },
+            "screw_inset": {
+              "title": "Screw inset",
+              "description": "The screw holes' centres in from the front's ends, and with two rows from its top and bottom edges: the lower row must clear the bottom's groove: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1 1/2 in",
+              "x-solidcraft-visible-when": {
+                "field": "front_style",
+                "eq": "box"
+              }
+            },
+            "pull": {
+              "title": "Pull",
+              "description": "Holes for a knob or handle, drilled through the front at its centre, or a finger-pull cutout down from the middle of its top edge. With a box front, the false front takes the same",
+              "type": "string",
+              "default": "none",
+              "oneOf": [
+                {
+                  "const": "none",
+                  "title": "None"
+                },
+                {
+                  "const": "knob",
+                  "title": "Knob: one hole"
+                },
+                {
+                  "const": "handle",
+                  "title": "Handle: two holes"
+                },
+                {
+                  "const": "finger",
+                  "title": "Finger pull cutout"
+                }
+              ]
+            },
+            "pull_spacing": {
+              "title": "Handle hole spacing",
+              "description": "The handle's two holes, centre to centre: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 in",
+              "x-solidcraft-visible-when": {
+                "field": "pull",
+                "eq": "handle"
+              }
+            },
+            "pull_diameter": {
+              "title": "Pull hole diameter",
+              "description": "The pull's screw holes, drilled through: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3/16 in",
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "pull",
+                    "eq": "knob"
+                  },
+                  {
+                    "field": "pull",
+                    "eq": "handle"
+                  }
+                ]
+              }
+            },
+            "pull_at": {
+              "title": "Pull height",
+              "description": "Where the pull's holes are up the front: at half its height, or a set distance below the top edge",
+              "type": "string",
+              "default": "centre",
+              "oneOf": [
+                {
+                  "const": "centre",
+                  "title": "Centred up the front"
+                },
+                {
+                  "const": "top",
+                  "title": "A set distance below the top"
+                }
+              ],
+              "x-solidcraft-visible-when": {
+                "any": [
+                  {
+                    "field": "pull",
+                    "eq": "knob"
+                  },
+                  {
+                    "field": "pull",
+                    "eq": "handle"
+                  }
+                ]
+              }
+            },
+            "pull_drop": {
+              "title": "Pull below the top",
+              "description": "The pull's holes' centre below the front's top edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1 1/2 in",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "any": [
+                      {
+                        "field": "pull",
+                        "eq": "knob"
+                      },
+                      {
+                        "field": "pull",
+                        "eq": "handle"
+                      }
+                    ]
+                  },
+                  {
+                    "field": "pull_at",
+                    "eq": "top"
+                  }
+                ]
+              }
+            },
+            "finger_width": {
+              "title": "Finger pull width",
+              "description": "The cutout's width, centred along the front's top edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3 in",
+              "x-solidcraft-visible-when": {
+                "field": "pull",
+                "eq": "finger"
+              }
+            },
+            "finger_depth": {
+              "title": "Finger pull depth",
+              "description": "How far down from the top edge the cutout goes. The profile rounds its bottom corners with the bit: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "3/4 in",
+              "x-solidcraft-visible-when": {
+                "field": "pull",
+                "eq": "finger"
+              }
             },
             "gap": {
               "title": "Gap between parts",

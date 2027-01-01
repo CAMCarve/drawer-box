@@ -1,0 +1,21 @@
+{
+  "entry": "drawer-box",
+  "description": "A 400 mm handle on a 370 mm front: refused",
+  "params": {
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "450",
+    "thickness": "15",
+    "joint": "butt",
+    "bottom_fit": "groove",
+    "groove_height": "10",
+    "bottom_thickness": "6",
+    "front_style": "integral",
+    "pull": "handle",
+    "pull_spacing": "400"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

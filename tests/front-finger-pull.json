@@ -1,0 +1,28 @@
+{
+  "entry": "drawer-box",
+  "description": "An integral front with a finger pull 90 mm wide and 25 mm deep cut from the middle of its top edge; no holes",
+  "params": {
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "450",
+    "thickness": "15",
+    "joint": "butt",
+    "bottom_fit": "groove",
+    "groove_height": "10",
+    "bottom_thickness": "6",
+    "front_style": "integral",
+    "pull": "finger",
+    "finger_width": "90",
+    "finger_depth": "25"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "front": "an integral front: the box's front is the show face; a finger pull cut 90 mm wide and 25 mm deep from the top",
+        "front_holes": [],
+        "warnings": []
+      }
+    }
+  }
+}

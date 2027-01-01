@@ -47,6 +47,21 @@ choice("bottom_fit", S, "Bottom held", "groove", [("groove", "In a groove"), ("s
 length("groove_depth", S, "Groove depth", "1/4 in", "How deep the groove (or rabbet) goes into the parts. It stops out of sight behind the mating part: no deeper than the parts' thickness less the joint bit's radius")
 length("groove_height", S, "Groove height", "1/2 in", "From the parts' bottom edge to the groove's lower face: where the bottom's underside sits. An undermount slide fills it in", **{"x-solidcraft-visible-when": {"not": {"field": "bottom_fit", "eq": "rabbet"}}})
 length("bottom_play", S, "Bottom play", "1/16 in", "How much smaller the bottom is made than groove to groove, in total each way, so it drops in")
+S = "Front"
+choice("front_style", S, "Front", "box", [("box", "Box front, for a false front"), ("integral", "Integral: the show face")], "Box front: a false front is screwed on later from inside, through clearance holes drilled in the box front. Integral: the box's front is the drawer's show face")
+f("screw_count", S, "Screws a row", "How many screw holes in each row, spread evenly between the insets", type="string", default="2", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
+f("screw_rows", S, "Rows of screws", "1: one row, centred up the front above the bottom's groove. 2: a row near the bottom and one near the top", type="string", default="1", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
+length("screw_diameter", S, "Screw hole diameter", "3/16 in", "The screws' clearance holes, drilled through the box front", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
+length("screw_inset", S, "Screw inset", "1 1/2 in", "The screw holes' centres in from the front's ends, and with two rows from its top and bottom edges: the lower row must clear the bottom's groove", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
+PULLED = {"x-solidcraft-visible-when": {"any": [{"field": "pull", "eq": "knob"}, {"field": "pull", "eq": "handle"}]}}
+FINGER = {"x-solidcraft-visible-when": {"field": "pull", "eq": "finger"}}
+choice("pull", S, "Pull", "none", [("none", "None"), ("knob", "Knob: one hole"), ("handle", "Handle: two holes"), ("finger", "Finger pull cutout")], "Holes for a knob or handle, drilled through the front at its centre, or a finger-pull cutout down from the middle of its top edge. With a box front, the false front takes the same")
+length("pull_spacing", S, "Handle hole spacing", "3 in", "The handle's two holes, centre to centre", **{"x-solidcraft-visible-when": {"field": "pull", "eq": "handle"}})
+length("pull_diameter", S, "Pull hole diameter", "3/16 in", "The pull's screw holes, drilled through", **PULLED)
+choice("pull_at", S, "Pull height", "centre", [("centre", "Centred up the front"), ("top", "A set distance below the top")], "Where the pull's holes are up the front: at half its height, or a set distance below the top edge", **PULLED)
+length("pull_drop", S, "Pull below the top", "1 1/2 in", "The pull's holes' centre below the front's top edge", **{"x-solidcraft-visible-when": {"all": [PULLED["x-solidcraft-visible-when"], {"field": "pull_at", "eq": "top"}]}})
+length("finger_width", S, "Finger pull width", "3 in", "The cutout's width, centred along the front's top edge", **FINGER)
+length("finger_depth", S, "Finger pull depth", "3/4 in", "How far down from the top edge the cutout goes. The profile rounds its bottom corners with the bit", **FINGER)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 man = {
@@ -55,7 +70,7 @@ man = {
  "capabilities": ["commands@0.2", "dialog@0.1"],
  "runtime": {
   "module": "drawerbox.wasm",
-  "commands": sorted(["document.inspect", "routing.job_setup", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
+  "commands": sorted(["document.inspect", "routing.job_setup", "sketch.circle.center", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
   "limits": {"fuel": 100000000000, "memory_mib": 128, "deadline_ms": 30000},
   "entries": [{
    "name": "drawer-box", "kind": "command", "effect": "edit", "dialog_hook": True,
