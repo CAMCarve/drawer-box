@@ -35,8 +35,8 @@ test -f "dist/drawer-box/$module" || { echo "plugin.json names $module, which wa
 # The test cases ship with the package: `solidcraft-cli plugin test dist/drawer-box.zip`
 # runs them on the real host. A zip without them skips every entry.
 rm -rf dist/drawer-box/tests && cp -r tests dist/drawer-box/tests
-# The icons, once there are any (#11).
-if [ -d icons ]; then cp -r icons dist/drawer-box/icons; fi
+# The icons: named in the manifest.
+cp -r icons dist/drawer-box/icons
 cp LICENSE NOTICE dist/drawer-box/
-(cd dist/drawer-box && zip -qXr "../drawer-box.zip" plugin.json "$module" LICENSE NOTICE $( [ -d icons ] && echo icons ) tests)
+(cd dist/drawer-box && zip -qXr "../drawer-box.zip" plugin.json "$module" LICENSE NOTICE icons tests)
 ls -l dist/*.zip

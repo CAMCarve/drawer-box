@@ -78,6 +78,7 @@
         "input_schema": {
           "type": "object",
           "description": "A drawer box's parts, laid flat on the sheet",
+          "x-solidcraft-icon": "icons/drawer-box.svg",
           "x-solidcraft-field-order": "declared",
           "x-solidcraft-sections": "collapsible",
           "x-solidcraft-preview": false,
