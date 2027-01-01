@@ -156,7 +156,7 @@ mod tests {
             let (b, ub) = parse_amount(inch[key]["default"].as_str().unwrap()).unwrap();
             assert!((a * ua.unwrap() - b * ub.unwrap()).abs() < 0.006, "{key}");
         }
-        assert_eq!(mm.len(), 26);
+        assert_eq!(mm.len(), 28);
         assert!(length_defaults(&Value::Null, false).is_empty());
     }
     use serde_json::json;

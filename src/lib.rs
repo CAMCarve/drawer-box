@@ -13,6 +13,7 @@ use std::cell::Cell;
 
 mod bottom;
 mod drawer;
+mod font;
 mod form;
 mod front;
 mod geom;
@@ -78,6 +79,17 @@ fn last_run() -> Result<Vec<String>, PluginError> {
         .unwrap_or_default())
 }
 
+/// A sketch of open strokes (the labels), with the curve ids its lines made: the engrave follows them.
+fn draw_strokes(name: &str, strokes: &[Vec<geom::P>]) -> Result<(u64, Vec<String>), PluginError> {
+    run("sketch.create", &json!({ "plane": "XY", "name": name }))?;
+    let mut curves = Vec::new();
+    for points in strokes {
+        let made = run("sketch.line", &json!({ "points": points, "closed": false }))?;
+        curves.extend(made["created"]["curves"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)));
+    }
+    Ok((finish()?, curves))
+}
+
 /// A sketch of closed outlines on the material's top; its id.
 fn draw<'a>(name: &str, outlines: impl Iterator<Item = &'a Vec<geom::P>>) -> Result<u64, PluginError> {
     run("sketch.create", &json!({ "plane": "XY", "name": name }))?;
@@ -101,14 +113,26 @@ fn machine_of(list: &Value) -> &str {
 fn draw_calls(plan: &drawer::Plan) -> usize {
     let sketch = |n: usize| if n == 0 { 0 } else { 2 + n };
     let on = plan.parts.iter().filter(|p| p.on_job).count();
-    sketch(on) + sketch(plan.parts.len() - on) + sketch(plan.dados.len()) + sketch(plan.grooves.len()) + sketch(plan.holes.len())
+    sketch(on)
+        + sketch(plan.parts.len() - on)
+        + sketch(plan.dados.len())
+        + sketch(plan.grooves.len())
+        + sketch(plan.holes.len())
+        + sketch(plan.labels.len())
+        + sketch(plan.bottom_label.len())
 }
 
 /// The toolpath phase: the bits the run owns added or set to the form's sizes, the toolpaths
 /// written over the drawn sketches in cutting order (the own sheet's profile turned off), then
 /// computed all in one wait. A toolpath that fails to compute is said, not fatal: the drawing
 /// stands. Returns the toolpath names made.
-fn toolpath_phase(bits: &BitPlan, cuts: &[routing::Cut], drawn: &HashMap<&str, u64>, warnings: &mut Vec<String>) -> Result<Vec<String>, PluginError> {
+fn toolpath_phase(
+    bits: &BitPlan,
+    cuts: &[routing::Cut],
+    drawn: &HashMap<&str, u64>,
+    strokes: &HashMap<&str, Vec<String>>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<String>, PluginError> {
     for (cmd, params) in &bits.calls {
         run(cmd, params)?;
     }
@@ -116,7 +140,14 @@ fn toolpath_phase(bits: &BitPlan, cuts: &[routing::Cut], drawn: &HashMap<&str, u
     for c in cuts {
         let Some(&id) = drawn.get(c.sketch) else { continue };
         let mut params = c.params.clone();
-        params["sources"] = routing::all_profiles(id);
+        params["sources"] = if c.curves {
+            match strokes.get(c.sketch) {
+                Some(curves) if !curves.is_empty() => routing::picked_curves(id, curves),
+                _ => continue,
+            }
+        } else {
+            routing::all_profiles(id)
+        };
         run(c.command, &params)?;
         if c.off {
             run("routing.toolpath.enable", &json!({ "toolpath": c.name, "enabled": false }))?;
@@ -148,15 +179,23 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let designs = routing::design_tools(&list);
     let key = routing::tool_key(p).filter(|_| toolpaths);
     let tool = routing::picked(&designs, key.as_deref())?;
-    let spec = drawer::Spec::from_form(&routing::with_tool(p, tool))?;
+    let mut spec = drawer::Spec::from_form(&routing::with_tool(p, tool))?;
     if toolpaths {
         routing::check(&spec, tool)?;
+    }
+    // The engraving tool, before the labels are placed: they keep clear by its cut's width.
+    let engrave = if toolpaths { routing::engrave_tool(&spec, &designs, p)? } else { None };
+    if let (Some(t), Some((_, depth))) = (engrave, spec.labels) {
+        spec.engrave_width = routing::cut_width(t, depth);
     }
     // The design's job, which the parts are laid out on: read before they are.
     let held = run("routing.job_setup", &json!({}))?;
     let corner = job::corner(&held);
     let plan = drawer::plan(&spec, corner);
     let parts = &plan.parts;
+    if let Some(why) = &plan.label_fault {
+        return Err(bad("label_height", why.clone()));
+    }
     let need = drawer::material_size(&spec, parts, corner);
     let (mut warnings, slide) = spec.slide.check(&spec);
     warnings.extend(spec.notch_warning());
@@ -172,7 +211,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     warnings.extend(spec.front.warning());
     warnings.extend(job::warnings(&spec, need, &held));
     let cut_with = tool.map_or_else(|| routing::MILL.to_string(), |t| t.name.clone());
-    let cuts = if toolpaths { routing::cuts(&spec, &plan, &cut_with) } else { Vec::new() };
+    let cuts = if toolpaths { routing::cuts(&spec, &plan, &cut_with, engrave.map(|t| t.name.as_str())) } else { Vec::new() };
     let stale: Vec<String> = list["toolpaths"]
         .as_array()
         .into_iter()
@@ -187,7 +226,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let job_material = Material::of_job(&list, &database);
     let changed = if toolpaths { materials::picked(p, &job_material, &database) } else { None };
     let own = routing::own_bits(&spec, tool);
-    let used = routing::used(&spec, tool);
+    let used = routing::used(&spec, tool, engrave);
     let bits = if toolpaths {
         let library = run("routing.library.list", &own_bits::starter_library())?;
         own_bits::plan_bits(&own, &list, &library, changed.as_ref().unwrap_or(&job_material), machine_of(&list))
@@ -202,10 +241,13 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         + draw_calls(&plan)
         + if toolpaths { bits.calls.len() + cuts.len() + cuts.iter().filter(|c| c.off).count() + 2 } else { 0 };
     if needed > CALL_BUDGET {
-        return Err(bad(
-            "screw_count",
-            format!("this drawer takes {needed} host commands, more than a run can make ({CALL_BUDGET}): use fewer holes"),
-        ));
+        // The labels are blamed only when the drawer fits without them.
+        let label_calls = usize::from(!plan.labels.is_empty()) * (2 + plan.labels.len())
+            + usize::from(!plan.bottom_label.is_empty()) * (2 + plan.bottom_label.len())
+            + cuts.iter().filter(|c| c.curves).map(|c| 1 + usize::from(c.off)).sum::<usize>();
+        let (field, fix) =
+            if needed - label_calls <= CALL_BUDGET { ("labels_enable", "turn the part labels off") } else { ("screw_count", "use fewer holes") };
+        return Err(bad(field, format!("this drawer takes {needed} host commands, more than a run can make ({CALL_BUDGET}): {fix}")));
     }
     if toolpaths {
         warnings.extend(routing::gap_warning(&spec));
@@ -245,7 +287,15 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     if parts.iter().any(|p| !p.on_job) {
         drawn.insert(BOTTOM, draw(BOTTOM, parts.iter().filter(|p| !p.on_job).map(|p| &p.outline))?);
     }
-    let made = if toolpaths { toolpath_phase(&bits, &cuts, &drawn, &mut warnings)? } else { Vec::new() };
+    let mut strokes = HashMap::new();
+    for (name, have) in [(routing::LABELS, &plan.labels), (routing::BOTTOM_LABEL, &plan.bottom_label)] {
+        if !have.is_empty() {
+            let (id, curves) = draw_strokes(name, have)?;
+            drawn.insert(name, id);
+            strokes.insert(name, curves);
+        }
+    }
+    let made = if toolpaths { toolpath_phase(&bits, &cuts, &drawn, &strokes, &mut warnings)? } else { Vec::new() };
     let [w, h, d] = [spec.width, spec.height, spec.depth].map(|v| spec.show(v));
     let mut out = json!({
         "box": { "width": w, "height": h, "depth": d },
@@ -318,7 +368,12 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             // The bits a run of the form as it stands would cut with; none while a field can't be read.
             let designs = routing::design_tools(&list);
             let (used, own) = routing::picked(&designs, routing::tool_key(&values).as_deref())
-                .and_then(|t| drawer::Spec::from_form(&routing::with_tool(&values, t)).map(|s| (routing::used(&s, t), routing::own_bits(&s, t))))
+                .and_then(|t| {
+                    drawer::Spec::from_form(&routing::with_tool(&values, t)).map(|s| {
+                        let engrave = routing::engrave_tool(&s, &designs, &values).ok().flatten();
+                        (routing::used(&s, t, engrave), routing::own_bits(&s, t))
+                    })
+                })
                 .unwrap_or_default();
             let library = if own.is_empty() { Value::Null } else { run("routing.library.list", &own_bits::starter_library()).unwrap_or_default() };
             let lacking = own_bits::plan_bits(&own, &list, &library, &material, machine).lacking_of(used, &own, &list, &material, machine);

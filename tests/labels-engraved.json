@@ -1,0 +1,30 @@
+{
+  "entry": "drawer-box",
+  "description": "Part labels on, engraved with the design's V-bit picked as the Engraving tool: the labels' toolpath comes after the drills and before the parts are cut free, and the bottom's label on its own sheet is engraved turned off with its profile",
+  "design": "design-vbit.sc",
+  "params": {
+    "labels_enable": true,
+    "engrave_tool": "Shop 60 deg V-bit"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "toolpaths": [
+          "DB - Bottom Grooves (0.25 in deep)",
+          "DB - Dados (0.25 in deep)",
+          "DB - Screw Holes (0.5394 in deep)",
+          "DB - Part Labels Engrave (0.0312 in deep)",
+          "DB - Bottom Label Engrave (own sheet) (0.0312 in deep)",
+          "DB - Parts Profile (0.5 in deep)",
+          "DB - Bottom Profile (own sheet) (0.25 in deep)"
+        ],
+        "cut_with": [
+          "DB_EndMill",
+          "DB_ScrewDrill",
+          "Shop 60 deg V-bit"
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

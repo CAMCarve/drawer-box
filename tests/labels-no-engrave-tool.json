@@ -1,0 +1,12 @@
+{
+  "entry": "drawer-box",
+  "description": "Part labels on with toolpaths and no Engraving tool picked: refused, since the labels' toolpath must name one",
+  "design": "design-vbit.sc",
+  "params": {
+    "labels_enable": true,
+    "engrave_tool": "none"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}
