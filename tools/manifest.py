@@ -42,6 +42,11 @@ length("blind_stop", S, "Stop short of the top by", "1/2 in", "Stopped dados: ho
 f("fingers", S, "Fingers", "How many equal fingers up each corner: the sides hold the bottom one (and, with an odd count, the top one), the front and back the others", type="string", default="5", **{"x-solidcraft-visible-when": {"field": "joint", "eq": "box"}})
 length("joint_bit", S, "Joint bit diameter", "1/4 in", "The end mill the joints are cut with: the dados must be wider than it, the fingers too, and the dogbones are sized for it")
 f("corner_relief", S, "Dogbone corner relief", "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit. Pockets run out past the parts' edges either way", type="boolean", default=True)
+S = "Bottom"
+choice("bottom_fit", S, "Bottom held", "groove", [("groove", "In a groove"), ("slide_in", "Slid in under the back"), ("rabbet", "In a rabbet")], "In a groove: a groove round all four parts holds the bottom. Slid in: grooves in the sides and front; the back stops on top of the bottom, which slides in from the back and is screwed up into it (not with a box joint). In a rabbet: a rabbet round the bottom edges, the bottom screwed up into it")
+length("groove_depth", S, "Groove depth", "1/4 in", "How deep the groove (or rabbet) goes into the parts. It stops out of sight behind the mating part: no deeper than the parts' thickness less the joint bit's radius")
+length("groove_height", S, "Groove height", "1/2 in", "From the parts' bottom edge to the groove's lower face: where the bottom's underside sits. An undermount slide fills it in", **{"x-solidcraft-visible-when": {"not": {"field": "bottom_fit", "eq": "rabbet"}}})
+length("bottom_play", S, "Bottom play", "1/16 in", "How much smaller the bottom is made than groove to groove, in total each way, so it drops in")
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 man = {

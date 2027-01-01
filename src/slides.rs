@@ -207,6 +207,9 @@ impl Slide {
 /// default, so picking a slide fills in its numbers and leaves what the user typed.
 pub fn hook_defaults(values: &Value, out: &mut Map<String, Value>) {
     let slide = Slide::from_id(form::text(values, "slide").unwrap_or("none"));
+    if let Some(recess) = slide.bottom_recess() {
+        out.insert("groove_height".into(), json!({ "default": mm(recess) }));
+    }
     if let Some((length, height)) = slide.back_notch() {
         out.insert("notch_length".into(), json!({ "default": mm(length) }));
         out.insert("notch_height".into(), json!({ "default": mm(height) }));
@@ -332,6 +335,7 @@ mod tests {
         let mut out = Map::new();
         hook_defaults(&json!({"slide": "blum_563h"}), &mut out);
         assert_eq!((&out["notch_length"]["default"], &out["notch_height"]["default"]), (&json!("35 mm"), &json!("13 mm")));
+        assert_eq!(out["groove_height"]["default"], "13 mm");
         assert_eq!(Slide::Accuride3832E.back_notch(), None);
         assert_eq!(Slide::None.back_notch(), None);
         assert_eq!(Slide::from_id("blum_563h"), Slide::Blum563H);

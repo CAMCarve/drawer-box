@@ -282,6 +282,51 @@
               "type": "boolean",
               "default": true
             },
+            "bottom_fit": {
+              "title": "Bottom held",
+              "description": "In a groove: a groove round all four parts holds the bottom. Slid in: grooves in the sides and front; the back stops on top of the bottom, which slides in from the back and is screwed up into it (not with a box joint). In a rabbet: a rabbet round the bottom edges, the bottom screwed up into it",
+              "x-solidcraft-section": "Bottom",
+              "type": "string",
+              "default": "groove",
+              "oneOf": [
+                {
+                  "const": "groove",
+                  "title": "In a groove"
+                },
+                {
+                  "const": "slide_in",
+                  "title": "Slid in under the back"
+                },
+                {
+                  "const": "rabbet",
+                  "title": "In a rabbet"
+                }
+              ]
+            },
+            "groove_depth": {
+              "title": "Groove depth",
+              "description": "How deep the groove (or rabbet) goes into the parts. It stops out of sight behind the mating part: no deeper than the parts' thickness less the joint bit's radius: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/4 in"
+            },
+            "groove_height": {
+              "title": "Groove height",
+              "description": "From the parts' bottom edge to the groove's lower face: where the bottom's underside sits. An undermount slide fills it in: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "not": {
+                  "field": "bottom_fit",
+                  "eq": "rabbet"
+                }
+              }
+            },
+            "bottom_play": {
+              "title": "Bottom play",
+              "description": "How much smaller the bottom is made than groove to groove, in total each way, so it drops in: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/16 in"
+            },
             "gap": {
               "title": "Gap between parts",
               "description": "Space between the parts laid out, and round them to the material's edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",

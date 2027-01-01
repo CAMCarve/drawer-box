@@ -2,6 +2,7 @@
 //! clearances), its parts laid flat on the material, and the cut list. Nothing here calls
 //! SolidCraft, so it is unit-tested natively (`cargo test`).
 
+use crate::bottom::{self, Bottom, Fit};
 use crate::craft::plugin::types::PluginError;
 use crate::geom::{P, RUN_PAST, dogbone, inside_corners, polygon, relieve};
 use crate::joints::{Band, Joint, Sizes, notched};
@@ -29,6 +30,8 @@ pub struct Spec {
     pub notch: Option<(f64, f64)>,
     /// How the front and back meet the sides.
     pub joint: Joint,
+    /// How the bottom is held.
+    pub bottom: Bottom,
     /// The end mill the joints are cut with: the dogbones are sized for it.
     pub bit: f64,
     /// Dogbones in the inside corners a square part seats in.
@@ -70,6 +73,7 @@ impl Spec {
                 None => None,
             },
             joint: Joint::Butt,
+            bottom: Bottom { fit: Fit::Groove, depth: 0.0, height: 0.0, play: 0.0 },
             bit: positive(p, "joint_bit", 6.35, k)?,
             relief: form::flag(p, "corner_relief", true)?,
             gap: at_least_0(p, "gap", 12.7, k)?,
@@ -118,6 +122,23 @@ impl Spec {
         let box_sizes = Sizes { t: s.thickness, h: s.height, depth: s.depth, bit: s.bit, relief: s.relief };
         let joint = Joint::from_form(p, k, &box_sizes, |v| s.show(v))?;
         s.joint = joint;
+        let of = bottom::Of {
+            t: s.thickness,
+            h: s.height,
+            bt: s.bottom_thickness,
+            box_joint: matches!(joint, Joint::Box { .. }),
+            recess: slide.bottom_recess(),
+        };
+        s.bottom = Bottom::from_form(p, k, &of, |v| s.show(v))?;
+        if let Joint::Dado { stop: Some(stop), .. } = s.joint {
+            let back = s.back_height();
+            if stop >= back - 1e-9 {
+                return Err(bad(
+                    "blind_stop",
+                    format!("with the bottom slid in, the back is {} high: the dados must stop less than that short of the top", s.show(back)),
+                ));
+            }
+        }
         Ok(s)
     }
 
@@ -135,27 +156,34 @@ impl Spec {
     /// outside face, and the back's ends are in from it by the joint. None when the slide has
     /// none, the sides already cover it, or the back is too small for both.
     fn back_notch(&self) -> Option<(f64, f64)> {
+        self.notch_on_back().filter(|&(n, height)| self.notch_fits(n, height))
+    }
+
+    /// The slide's notch as it falls on the back: its length from the back's end, and its height
+    /// above the back's bottom edge, which a slid-in bottom lifts. None when the back is clear of it.
+    fn notch_on_back(&self) -> Option<(f64, f64)> {
         let (from_outside, height) = self.notch?;
         let n = from_outside - self.joint.cross_end_in(self.thickness);
-        (n > 0.0 && self.notch_fits(n, height)).then_some((n, height))
+        let lift = if self.bottom.fit == Fit::SlideIn { self.bottom.top(self.bottom_thickness) } else { 0.0 };
+        let height = height - lift;
+        (n > 0.0 && height > 1e-9).then_some((n, height))
     }
 
     /// Both notches fit in the back with some of its bottom edge left between them, and below its
     /// top.
     fn notch_fits(&self, n: f64, height: f64) -> bool {
-        2.0 * n < self.cross_length() - 1e-9 && height < self.height - 1e-9
+        2.0 * n < self.cross_length() - 1e-9 && height < self.back_height() - 1e-9
     }
 
     /// What the run says when the back is too small for the slide's notches, which are then left
     /// off.
     pub fn notch_warning(&self) -> Option<String> {
-        let (from_outside, height) = self.notch?;
-        let n = from_outside - self.joint.cross_end_in(self.thickness);
-        (n > 0.0 && !self.notch_fits(n, height)).then(|| {
+        let (n, height) = self.notch_on_back()?;
+        (!self.notch_fits(n, height)).then(|| {
             format!(
                 "the back ({} long, {} high) is too small for the slide's notches, {} long by {} high at each bottom corner: they are left off",
                 self.show(self.cross_length()),
-                self.show(self.height),
+                self.show(self.back_height()),
                 self.show(n),
                 self.show(height)
             )
@@ -167,14 +195,103 @@ impl Spec {
     fn sizes(&self) -> [(&'static str, f64, f64, f64); 5] {
         let t = self.thickness;
         let cross = self.cross_length();
-        let between = self.width - 2.0 * t;
         [
             ("Left side", self.depth, self.height, t),
             ("Right side", self.depth, self.height, t),
             ("Front", cross, self.height, t),
-            ("Back", cross, self.height, t),
-            ("Bottom", between, self.depth - 2.0 * (t + self.joint.setback()), self.bottom_thickness),
+            ("Back", cross, self.back_height(), t),
+            ("Bottom", self.bottom_length(), self.bottom_width(), self.bottom_thickness),
         ]
+    }
+
+    /// The back's height: the box's, or for a slid-in bottom, from the bottom's top up.
+    fn back_height(&self) -> f64 {
+        match self.bottom.fit {
+            Fit::SlideIn => self.height - self.bottom.top(self.bottom_thickness),
+            _ => self.height,
+        }
+    }
+
+    /// The box's inside, between the sides and between the front and back.
+    fn inside(&self) -> (f64, f64) {
+        let t = self.thickness;
+        (self.width - 2.0 * t, self.depth - 2.0 * (t + self.joint.setback()))
+    }
+
+    /// The bottom, side to side: the inside and its groove (or rabbet) each side, less the play.
+    fn bottom_length(&self) -> f64 {
+        self.inside().0 + 2.0 * self.bottom.depth - self.bottom.play
+    }
+
+    /// The bottom, front to back: the same, or for a slid-in bottom, from the front's groove to
+    /// the back's outside face, less half the play.
+    fn bottom_width(&self) -> f64 {
+        let b = self.bottom;
+        match b.fit {
+            Fit::SlideIn => self.inside().1 + b.depth + self.thickness - b.play / 2.0,
+            _ => self.inside().1 + 2.0 * b.depth - b.play,
+        }
+    }
+
+    /// The bottom is cut from its own sheet when it isn't the parts' thickness.
+    pub fn bottom_on_own_sheet(&self) -> bool {
+        (self.bottom_thickness - self.thickness).abs() > 1e-6
+    }
+
+    /// Where a part's groove (or rabbet) starts along it, from its end: far enough past the
+    /// bottom's edge (in the mating part, by the groove's depth) for the bit's round end; or
+    /// through, when that would be before the part's end.
+    fn groove_start(&self, name: &str) -> f64 {
+        let t = self.thickness;
+        // Where the mating part's inside face is, along this part.
+        let mating = if name.ends_with(" side") { self.joint.setback() + t } else { t - self.joint.cross_end_in(t) };
+        let start = mating - self.bottom.depth - self.run_past();
+        if start < 0.0 { -self.run_past() } else { start }
+    }
+
+    /// What the run says when the slide asks for the bottom recessed and the bottom isn't there.
+    pub fn recess_warning(&self) -> Option<String> {
+        let recess = self.slide.bottom_recess()?;
+        let name = self.slide.name();
+        match self.bottom.fit {
+            Fit::Rabbet => Some(format!(
+                "{name} needs the bottom {} up from the sides' bottom edge; a bottom in a rabbet is flush with it. Pick In a groove{}",
+                self.show(recess),
+                if matches!(self.joint, Joint::Box { .. }) { "" } else { " or Slid in under the back" }
+            )),
+            _ if (self.bottom.height - recess).abs() > 0.5 => Some(format!(
+                "{name} needs the bottom {} up from the sides' bottom edge; its groove is {} up",
+                self.show(recess),
+                self.show(self.bottom.height)
+            )),
+            _ => None,
+        }
+    }
+
+    /// What the run says when a slid-in bottom leaves the back's dados open below the back.
+    pub fn open_dado_warning(&self) -> Option<String> {
+        (self.bottom.fit == Fit::SlideIn && matches!(self.joint, Joint::Dado { .. })).then(|| {
+            format!(
+                "with the bottom slid in, the back's dados are open for {} below the back: they show from below and behind",
+                self.show(self.bottom.top(self.bottom_thickness))
+            )
+        })
+    }
+
+    /// What the run says when the groove is too deep to stop behind the front and back: the
+    /// sides' grooves (or rabbets) then run out through their ends and show.
+    pub fn groove_warning(&self) -> Option<String> {
+        let what = if self.bottom.fit == Fit::Rabbet { "rabbet" } else { "groove" };
+        let most = self.thickness - self.run_past();
+        // The side's lip in front of the front (and behind the back) shows too.
+        (self.groove_start("Left side") < self.joint.setback() - 1e-9).then(|| {
+            format!(
+                "the bottom's {what} is too deep ({}) to stop out of sight in the sides with the {} joint bit: it runs out through their ends and shows. Make it no deeper than {}",
+                self.show(self.bottom.depth),
+                self.show(self.bit),
+                self.show(most.max(0.0))
+            )
+        })
     }
 
     /// Each part's two ends, as bands up its height.
@@ -183,11 +300,14 @@ impl Spec {
         match name {
             "Left side" | "Right side" => self.joint.side_end(h, t),
             "Front" => self.joint.cross_end(h, t),
-            "Back" => match self.back_notch() {
-                Some((n, nh)) => notched(&self.joint.cross_end(h, t), n, nh),
-                None => self.joint.cross_end(h, t),
-            },
-            _ => vec![Band { y0: 0.0, y1: h, inset: 0.0 }],
+            "Back" => {
+                let ends = self.joint.cross_end(self.back_height(), t);
+                match self.back_notch() {
+                    Some((n, nh)) => notched(&ends, n, nh),
+                    None => ends,
+                }
+            }
+            _ => vec![Band { y0: 0.0, y1: self.bottom_width(), inset: 0.0 }],
         }
     }
 
@@ -206,9 +326,9 @@ impl Spec {
     /// past the material's edge: said, never changed.
     pub fn gap_warning(&self) -> Option<String> {
         let past = self.run_past();
-        (matches!(self.joint, Joint::Dado { .. }) && self.gap < past + 1e-9).then(|| {
+        (self.gap < past + 1e-9).then(|| {
             format!(
-                "the dados run {} past the sides' edges, but the gap between the parts is {}: they cut into the next part or past the material's edge. Make the gap more than {}",
+                "the dados and grooves run out up to {} past the parts' edges, but the gap between the parts is {}: they cut into the next part or past the material's edge. Make the gap more than {}",
                 self.show(past),
                 self.show(self.gap),
                 self.show(past)
@@ -251,6 +371,8 @@ pub struct Part {
     pub notch: Option<(f64, f64)>,
     /// Its outline, closed, with its joints and any dogbones.
     pub outline: Vec<P>,
+    /// On the job's material; false for a bottom cut from its own sheet, drawn below it.
+    pub on_job: bool,
 }
 
 /// What a run draws: the parts, the pockets the joints take (the sides' dados), and how many
@@ -258,6 +380,8 @@ pub struct Part {
 pub struct Plan {
     pub parts: Vec<Part>,
     pub dados: Vec<Vec<P>>,
+    /// The bottom's grooves or rabbets, one a part.
+    pub grooves: Vec<Vec<P>>,
     pub unrelieved: usize,
 }
 
@@ -280,13 +404,15 @@ fn outline(at: P, l: f64, ends: &[Band]) -> Vec<P> {
 /// back above them, then the bottom, each a gap from the next; with their outlines and the sides'
 /// dados.
 pub fn plan(s: &Spec, corner: P) -> Plan {
-    let rows: [&[usize]; 3] = [&[0, 1], &[2, 3], &[4]];
+    // A bottom of its own sheet's thickness is drawn below the job's material, a gap off it.
+    let own = s.bottom_on_own_sheet();
+    let rows: &[&[usize]] = if own { &[&[0, 1], &[2, 3]] } else { &[&[0, 1], &[2, 3], &[4]] };
     let sizes = s.sizes();
     let relief = s.relief_sizes();
     let mut unrelieved = 0;
     let mut parts = Vec::new();
     let mut y = corner[1] + s.gap;
-    for row in rows {
+    for row in rows.iter().copied() {
         let mut x = corner[0] + s.gap;
         let mut tallest: f64 = 0.0;
         for &i in row {
@@ -301,12 +427,19 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
                 }
             }
             let notch = (name == "Back").then(|| s.back_notch()).flatten();
-            parts.push(Part { name, at: [x, y], length, width, thick, notch, outline: shape });
+            parts.push(Part { name, at: [x, y], length, width, thick, notch, outline: shape, on_job: true });
             x += length + s.gap;
             tallest = tallest.max(width);
         }
         y += tallest + s.gap;
     }
+    if own {
+        let (name, length, width, thick) = sizes[4];
+        let at = [corner[0] + s.gap, corner[1] - s.gap - width];
+        let outline = outline(at, length, &s.ends(name));
+        parts.push(Part { name, at, length, width, thick, notch: None, outline, on_job: false });
+    }
+    let grooves = grooves(s, &parts);
     let mut dados = Vec::new();
     if let Joint::Dado { setback, stop, .. } = s.joint {
         let past = s.run_past();
@@ -329,7 +462,40 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
             }
         }
     }
-    Plan { parts, dados, unrelieved }
+    Plan { parts, dados, grooves, unrelieved }
+}
+
+/// The bottom's groove (or rabbet) in each part that holds it, on its inside face: from the
+/// bottom's height up its thickness (a rabbet runs out past the bottom edge), along the part from
+/// its groove start to the same from its other end. A slid-in bottom's grooves run out through the
+/// sides' back ends, and the back has none.
+fn grooves(s: &Spec, parts: &[Part]) -> Vec<Vec<P>> {
+    let b = s.bottom;
+    let past = s.run_past();
+    let mut out = Vec::new();
+    for p in parts.iter().filter(|p| p.name != "Bottom") {
+        if b.fit == Fit::SlideIn && p.name == "Back" {
+            continue;
+        }
+        let [x, y] = p.at;
+        let (y0, y1) = match b.fit {
+            Fit::Rabbet => (y - past, y + s.bottom_thickness),
+            _ => (y + b.height, y + b.height + s.bottom_thickness),
+        };
+        let start = s.groove_start(p.name);
+        let (mut x0, mut x1) = (x + start, x + p.length - start);
+        // The left side's back end is at its far end, the right side's at its near end, as they
+        // lie inside face up.
+        if b.fit == Fit::SlideIn {
+            match p.name {
+                "Left side" => x1 = x + p.length + past,
+                "Right side" => x0 = x - past,
+                _ => {}
+            }
+        }
+        out.push(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+    }
+    out
 }
 
 /// What the run says of inside corners too tight for a dogbone.
@@ -346,8 +512,9 @@ pub fn relief_warning(plan: &Plan) -> Option<String> {
 /// The material the parts need, from the corner they are laid out from: their extent and a gap
 /// beyond it.
 pub fn material_size(s: &Spec, parts: &[Part], corner: [f64; 2]) -> (f64, f64) {
-    let right = parts.iter().map(|p| p.at[0] + p.length).fold(corner[0], f64::max);
-    let top = parts.iter().map(|p| p.at[1] + p.width).fold(corner[1], f64::max);
+    let on = || parts.iter().filter(|p| p.on_job);
+    let right = on().map(|p| p.at[0] + p.length).fold(corner[0], f64::max);
+    let top = on().map(|p| p.at[1] + p.width).fold(corner[1], f64::max);
     (right + s.gap - corner[0], top + s.gap - corner[1])
 }
 
@@ -366,11 +533,25 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
         .map(|(part, count, p)| {
             let mut line =
                 json!({ "part": part, "count": count, "length": s.show(p.length), "width": s.show(p.width), "thickness": s.show(p.thick) });
-            if let Some((n, h)) = p.notch {
-                line["notes"] = json!(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
+            let mut notes = Vec::new();
+            if p.name == "Back" && s.bottom.fit == Fit::SlideIn {
+                notes.push(format!("stands on the bottom, {} up", s.show(s.bottom.top(s.bottom_thickness))));
             }
-            if let Some(recess) = s.slide.bottom_recess().filter(|_| p.name == "Bottom") {
-                line["notes"] = json!(format!("fitted {} up from the sides' bottom edge, for the slides", s.show(recess)));
+            if let Some((n, h)) = p.notch {
+                notes.push(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
+            }
+            if p.name == "Bottom" && !p.on_job {
+                notes.push(format!("cut from its own {} sheet: drawn below the job's material", s.show(p.thick)));
+            }
+            if let Some(recess) = s.slide.bottom_recess().filter(|_| p.name == "Bottom" && s.bottom.fit != Fit::Rabbet) {
+                notes.push(if (s.bottom.height - recess).abs() <= 0.5 {
+                    format!("fitted {} up from the sides' bottom edge, for the slides", s.show(s.bottom.height))
+                } else {
+                    format!("fitted {} up from the sides' bottom edge; the slides ask for {}", s.show(s.bottom.height), s.show(recess))
+                });
+            }
+            if !notes.is_empty() {
+                line["notes"] = json!(notes.join("; "));
             }
             line
         })
@@ -393,12 +574,14 @@ mod tests {
         assert_eq!(names, ["Left side", "Right side", "Front", "Back", "Bottom"]);
         assert!(near(p[0].length, 533.4) && near(p[0].width, 152.4));
         assert!(near(p[2].length, 15.0 * 25.4), "the front sits between the sides");
-        assert!(near(p[4].width, 20.0 * 25.4) && near(p[4].thick, 6.35));
+        // The inside and a 1/4 in groove each way, less 1/16 in of play.
+        assert!(near(p[4].length, (15.5 - 0.0625) * 25.4) && near(p[4].width, (20.5 - 0.0625) * 25.4) && near(p[4].thick, 6.35));
         // In rows, a gap apart and a gap in from the corner.
         assert!(near(p[0].at[0], 12.7) && near(p[0].at[1], 12.7));
         assert!(near(p[1].at[0], 12.7 + 533.4 + 12.7) && near(p[1].at[1], 12.7));
         assert!(near(p[2].at[1], 12.7 + 152.4 + 12.7) && near(p[3].at[1], p[2].at[1]));
-        assert!(near(p[4].at[1], 12.7 + 2.0 * (152.4 + 12.7)));
+        // Thinner than the sides, the bottom is off the job's material, below it.
+        assert!(!p[4].on_job && near(p[4].at[1], -12.7 - p[4].width) && near(p[4].at[0], 12.7));
         // The grain, along each part's length, runs along X.
         assert!(p.iter().all(|p| p.length >= p.width || p.name == "Bottom"));
     }
@@ -408,9 +591,12 @@ mod tests {
         let s = Spec::from_form(&json!({"joint": "butt"})).unwrap();
         let p = plan(&s, [100.0, 50.0]).parts;
         let (w, h) = material_size(&s, &p, [100.0, 50.0]);
-        // Two sides and three gaps across; three rows and four gaps up.
+        // Two sides and three gaps across; two rows and three gaps up, the bottom on its own sheet.
         assert!(near(w, 2.0 * 533.4 + 3.0 * 12.7), "{w}");
-        assert!(near(h, 2.0 * 152.4 + 508.0 + 4.0 * 12.7), "{h}");
+        assert!(near(h, 2.0 * 152.4 + 3.0 * 12.7), "{h}");
+        let same = Spec::from_form(&json!({"joint": "butt", "bottom_thickness": "1/2"})).unwrap();
+        let (_, h) = material_size(&same, &plan(&same, [0.0, 0.0]).parts, [0.0, 0.0]);
+        assert!(near(h, 2.0 * 152.4 + (20.5 - 0.0625) * 25.4 + 4.0 * 12.7), "the parts' thickness: a third row, {h}");
     }
 
     #[test]
@@ -457,7 +643,7 @@ mod tests {
                 {"part": "Side", "count": 2, "length": "500 mm", "width": "120 mm", "thickness": "15 mm"},
                 {"part": "Front", "count": 1, "length": "370 mm", "width": "120 mm", "thickness": "15 mm"},
                 {"part": "Back", "count": 1, "length": "370 mm", "width": "120 mm", "thickness": "15 mm"},
-                {"part": "Bottom", "count": 1, "length": "370 mm", "width": "470 mm", "thickness": "6 mm"}
+                {"part": "Bottom", "count": 1, "length": "381.11 mm", "width": "481.11 mm", "thickness": "6 mm", "notes": "cut from its own 6 mm sheet: drawn below the job's material"}
             ])
         );
     }
@@ -525,7 +711,10 @@ mod notch_tests {
         assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline.len() == 4));
         let list = cut_list(&s, &p);
         assert_eq!(list[2]["notes"], "notched 20 mm long by 13 mm high at each bottom corner, for the slides");
-        assert_eq!(list[3]["notes"], "fitted 13 mm up from the sides' bottom edge, for the slides");
+        assert_eq!(
+            list[3]["notes"],
+            "cut from its own 6.35 mm sheet: drawn below the job's material; fitted 13 mm up from the sides' bottom edge, for the slides"
+        );
         // The notch fields, when given, win over the sheet's.
         let typed = Spec::from_form(
             &json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15", "notch_length": "40", "notch_height": "14"}),
@@ -550,8 +739,10 @@ mod notch_guard_tests {
         assert!(plan(&narrow, [0.0, 0.0]).parts[3].notch.is_none());
         assert!(narrow.notch_warning().unwrap().contains("too small for the slide's notches"));
         // As low as the notch is high.
-        let low = Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15"}))
-            .unwrap();
+        let low = Spec::from_form(
+            &json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15", "bottom_fit": "rabbet"}),
+        )
+        .unwrap();
         assert!(plan(&low, [0.0, 0.0]).parts[3].notch.is_none() && low.notch_warning().is_some());
         let fine = Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15"})).unwrap();
         assert!(fine.notch_warning().is_none());
@@ -586,7 +777,7 @@ mod joint_tests {
         let p = plan(&s, [0.0, 0.0]);
         let front = &p.parts[2];
         assert!(near(front.length, 400.0 - 24.0 + 10.0), "{}", front.length);
-        assert!(near(p.parts[4].width, 450.0 - 2.0 * (12.0 + 8.0)), "the bottom sits between the front and back");
+        assert!(near(p.parts[4].width, 450.0 - 2.0 * (12.0 + 8.0) + 2.0 * 6.35 - 1.5875), "the bottom sits between the front and back");
         assert!(p.parts.iter().all(|p| p.outline.len() == 4), "no inside corners on any part");
         assert_eq!(p.dados.len(), 4, "two on each side");
         let side = &p.parts[0];
@@ -685,7 +876,7 @@ mod review_tests {
     fn a_gap_narrower_than_the_dados_run_out_is_said() {
         assert!(mm(json!({"joint": "dado", "gap": "3"})).gap_warning().unwrap().contains("Make the gap more than 3.25 mm"));
         assert!(mm(json!({"joint": "dado", "gap": "4"})).gap_warning().is_none());
-        assert!(mm(json!({"joint": "box", "gap": "0"})).gap_warning().is_none(), "no pockets run past with fingers");
+        assert!(mm(json!({"joint": "box", "gap": "0"})).gap_warning().is_some(), "the bottom's grooves run out too");
     }
 
     #[test]
@@ -703,5 +894,206 @@ mod review_tests {
         assert!(relief_warning(&p).unwrap().starts_with("1 inside corner is too tight"));
         p.unrelieved = 3;
         assert!(relief_warning(&p).unwrap().starts_with("3 inside corners are too tight"));
+    }
+}
+
+#[cfg(test)]
+mod bottom_tests {
+    use super::*;
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    fn mm(extra: Value) -> Spec {
+        let mut f = json!({"units": "mm", "width": "400", "height": "100", "depth": "450", "thickness": "12", "joint": "butt",
+            "joint_bit": "6", "bottom_thickness": "6", "groove_depth": "5", "groove_height": "10", "bottom_play": "1"});
+        for (k, v) in extra.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        Spec::from_form(&f).unwrap()
+    }
+
+    fn span(r: &[P], i: usize) -> (f64, f64) {
+        let v: Vec<f64> = r.iter().map(|q| q[i]).collect();
+        (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+    }
+
+    #[test]
+    fn a_grooved_bottom_reaches_into_all_four_parts() {
+        let s = mm(json!({}));
+        let p = plan(&s, [0.0, 0.0]);
+        let bottom = &p.parts[4];
+        // Inside 376 x 426, a 5 mm groove each side, less 1 mm of play.
+        assert!(near(bottom.length, 376.0 + 10.0 - 1.0) && near(bottom.width, 426.0 + 10.0 - 1.0));
+        assert_eq!(p.grooves.len(), 4, "one in each side, the front and the back");
+        let side = &p.parts[0];
+        let (y0, y1) = span(&p.grooves[0], 1);
+        assert!(near(y0, side.at[1] + 10.0) && near(y1, side.at[1] + 16.0), "as wide as the bottom is thick, 10 up");
+        // It stops 12 - 5 - 3.25 from the side's ends, under the front and back.
+        let (x0, x1) = span(&p.grooves[0], 0);
+        assert!(near(x0, side.at[0] + 3.75) && near(x1, side.at[0] + 450.0 - 3.75), "{x0} {x1}");
+        // Between the sides, the front's groove runs out through its ends, hidden by the sides.
+        let front = &p.parts[2];
+        let (x0, x1) = span(&p.grooves[2], 0);
+        assert!(x0 < front.at[0] && x1 > front.at[0] + front.length);
+        assert!(s.groove_warning().is_none());
+        assert!(s.bottom_on_own_sheet());
+        assert!(s.bottom.describe(|v| s.show(v)).contains("round all four parts"));
+    }
+
+    #[test]
+    fn a_slid_in_bottom_runs_out_the_back_under_a_lower_back() {
+        let s = mm(json!({"bottom_fit": "slide_in"}));
+        let p = plan(&s, [0.0, 0.0]);
+        assert_eq!(p.grooves.len(), 3, "no groove in the back");
+        let back = &p.parts[3];
+        assert!(near(back.width, 100.0 - 16.0), "it stands on the bottom");
+        // From the front's groove to the back's outside face, less half the play.
+        assert!(near(p.parts[4].width, 426.0 + 5.0 + 12.0 - 0.5));
+        let (left, right) = (&p.parts[0], &p.parts[1]);
+        let (_, x1) = span(&p.grooves[0], 0);
+        assert!(x1 > left.at[0] + left.length, "the left side's groove runs out its back end");
+        let (x0, _) = span(&p.grooves[1], 0);
+        assert!(x0 < right.at[0], "the right side's, at its near end");
+        assert!(cut_list(&s, &p.parts)[2]["notes"].as_str().unwrap().starts_with("stands on the bottom"));
+        // No slide notch: the back is already above the bottom.
+        let blum = mm(json!({"bottom_fit": "slide_in", "slide": "blum_563h", "groove_height": "13"}));
+        assert!(plan(&blum, [0.0, 0.0]).parts[3].notch.is_none() && blum.notch_warning().is_none());
+        // Unless the back stands lower than the notch: 4 + 6 up leaves 3 of Blum's 13 mm.
+        let low = mm(json!({"bottom_fit": "slide_in", "slide": "blum_563h", "groove_height": "4"}));
+        let lp = plan(&low, [0.0, 0.0]);
+        assert_eq!(lp.parts[3].notch, Some((23.0, 3.0)));
+        assert_eq!(
+            cut_list(&low, &lp.parts)[2]["notes"],
+            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides"
+        );
+    }
+
+    #[test]
+    fn a_rabbet_runs_out_under_the_parts() {
+        let s = mm(json!({"bottom_fit": "rabbet"}));
+        let p = plan(&s, [0.0, 0.0]);
+        let side = &p.parts[0];
+        let (y0, y1) = span(&p.grooves[0], 1);
+        assert!(near(y0, side.at[1] - 3.25) && near(y1, side.at[1] + 6.0));
+        assert_eq!(p.grooves.len(), 4);
+    }
+
+    #[test]
+    fn a_bottom_as_thick_as_the_parts_is_laid_out_with_them() {
+        let s = mm(json!({"bottom_thickness": "12"}));
+        let p = plan(&s, [0.0, 0.0]);
+        assert!(p.parts.iter().all(|p| p.on_job));
+        assert!(near(p.parts[4].at[1], 12.7 + 2.0 * (100.0 + 12.7)), "{:?}", p.parts[4].at);
+    }
+
+    #[test]
+    fn a_groove_too_deep_to_hide_is_said() {
+        // 12 - 3.25: no deeper than 8.75 behind a butted front.
+        assert!(mm(json!({"groove_depth": "9"})).groove_warning().unwrap().contains("no deeper than 8.75 mm"));
+        assert!(mm(json!({"groove_depth": "8.5"})).groove_warning().is_none());
+        // A dado's setback doesn't help: the side's lip in front of the front shows.
+        assert!(mm(json!({"groove_depth": "9", "joint": "dado", "dado_depth": "5", "dado_setback": "5"})).groove_warning().is_some());
+        assert!(mm(json!({"groove_depth": "8.5", "joint": "dado", "dado_depth": "5", "dado_setback": "5"})).groove_warning().is_none());
+    }
+
+    #[test]
+    fn blums_recess_is_checked_against_the_groove() {
+        let fit = mm(json!({"slide": "blum_563h", "groove_height": "13"}));
+        assert!(fit.recess_warning().is_none());
+        assert!(mm(json!({"slide": "blum_563h"})).recess_warning().unwrap().contains("its groove is 10 mm up"));
+        assert!(mm(json!({"slide": "blum_563h", "bottom_fit": "rabbet"})).recess_warning().unwrap().contains("flush"));
+        assert!(mm(json!({"slide": "accuride_3832e"})).recess_warning().is_none());
+    }
+}
+
+#[cfg(test)]
+mod bottom_review_tests {
+    use super::*;
+
+    fn mm(extra: Value) -> Spec {
+        let mut f = json!({"units": "mm", "width": "400", "height": "100", "depth": "450", "thickness": "12", "joint": "butt",
+            "joint_bit": "6", "bottom_thickness": "6", "groove_depth": "5", "groove_height": "10", "bottom_play": "1"});
+        for (k, v) in extra.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        Spec::from_form(&f).unwrap()
+    }
+
+    fn span(r: &[P], i: usize) -> (f64, f64) {
+        let v: Vec<f64> = r.iter().map(|q| q[i]).collect();
+        (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn the_bottoms_outline_is_its_own_size() {
+        for thick in ["6", "12"] {
+            let p = plan(&mm(json!({"bottom_thickness": thick})), [0.0, 0.0]);
+            let b = &p.parts[4];
+            let (x0, x1) = span(&b.outline, 0);
+            let (y0, y1) = span(&b.outline, 1);
+            assert!(near(x1 - x0, b.length) && near(y1 - y0, b.width) && near(y0, b.at[1]), "{:?}", b.outline);
+        }
+    }
+
+    #[test]
+    fn grooves_behind_dados_reach_the_bottoms_edge_and_stay_hidden() {
+        // Dados 5 deep, set back 8: the front's inside face is 20 from the side's end.
+        for blind in [false, true] {
+            let s = mm(json!({"joint": "dado", "dado_depth": "5", "dado_setback": "8", "dado_blind": blind, "blind_stop": "20"}));
+            let p = plan(&s, [0.0, 0.0]);
+            let side = &p.parts[0];
+            let (x0, x1) = span(&p.grooves[0], 0);
+            // The bottom's edge is 20 - 5 from the end; the groove starts the bit's radius and 0.25 before it, past the lip.
+            assert!(near(x0 - side.at[0], 15.0 - 3.25) && x0 - side.at[0] >= 8.0, "{x0}");
+            assert!(near(side.at[0] + 450.0 - x1, 15.0 - 3.25));
+            // The front's ends sit in the dados, 5 into each side: its groove runs out through them, hidden there.
+            let front = &p.parts[2];
+            let (f0, f1) = span(&p.grooves[2], 0);
+            assert!(f0 < front.at[0] && f1 > front.at[0] + front.length);
+            assert!(s.groove_warning().is_none());
+        }
+    }
+
+    #[test]
+    fn grooves_and_a_rabbet_under_a_box_joint() {
+        let s = mm(json!({"joint": "box", "fingers": "4"}));
+        let p = plan(&s, [0.0, 0.0]);
+        let side = &p.parts[0];
+        // The front runs to the corner: its inside face is 12 from the side's end, the bottom's edge 7.
+        let (x0, _) = span(&p.grooves[0], 0);
+        assert!(near(x0 - side.at[0], 7.0 - 3.25), "{x0}");
+        let front = &p.parts[2];
+        let (f0, _) = span(&p.grooves[2], 0);
+        assert!(near(f0 - front.at[0], 7.0 - 3.25), "the same along the front");
+        let r = mm(json!({"joint": "box", "fingers": "4", "bottom_fit": "rabbet"}));
+        let q = plan(&r, [0.0, 0.0]);
+        let (y0, y1) = span(&q.grooves[2], 1);
+        assert!(near(y0, q.parts[2].at[1] - 3.25) && near(y1, q.parts[2].at[1] + 6.0));
+    }
+
+    #[test]
+    fn a_stop_the_lowered_back_cannot_hold_is_refused() {
+        let f = json!({"units": "mm", "height": "100", "thickness": "12", "joint": "dado", "dado_blind": true, "blind_stop": "90",
+            "bottom_fit": "slide_in", "groove_height": "10", "bottom_thickness": "6"});
+        let e = Spec::from_form(&f).err().unwrap();
+        assert!(format!("{e:?}").contains("blind_stop"), "{e:?}");
+        let s = mm(json!({"joint": "dado", "bottom_fit": "slide_in"}));
+        assert!(s.open_dado_warning().unwrap().contains("16 mm below the back"));
+        assert!(mm(json!({"joint": "dado"})).open_dado_warning().is_none());
+    }
+
+    #[test]
+    fn the_slides_recess_is_named_when_the_groove_is_elsewhere() {
+        let s = mm(json!({"slide": "blum_563h"}));
+        let list = cut_list(&s, &plan(&s, [0.0, 0.0]).parts);
+        assert!(list[3]["notes"].as_str().unwrap().ends_with("fitted 10 mm up from the sides' bottom edge; the slides ask for 13 mm"));
+        let b = mm(json!({"slide": "blum_563h", "joint": "box", "bottom_fit": "rabbet"}));
+        assert!(b.recess_warning().unwrap().ends_with("Pick In a groove"));
     }
 }

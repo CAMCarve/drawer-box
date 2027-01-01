@@ -1,0 +1,11 @@
+{
+  "entry": "drawer-box",
+  "description": "A slid-in bottom with a box joint would leave the corners open below the back: refused",
+  "params": {
+    "joint": "box",
+    "bottom_fit": "slide_in"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

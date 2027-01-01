@@ -23,6 +23,23 @@ dogbone sized for the joint bit. The dogbone code is Lightbox Frame's. Either wa
 ends run past the side's edges by the bit's radius and 0.25 mm, and the reply warns when the gap
 between parts is narrower than that.
 
+## Bottom
+
+- **In a groove** (the default): a groove round all four parts.
+- **Slid in under the back:** grooves in the sides and front. The back stands on the bottom, which slides in from the back and is screwed up into it. Not with a box joint.
+- **In a rabbet:** a rabbet round the bottom edges, the bottom screwed up into it.
+
+Fields:
+
+- **Groove depth:** how deep the groove goes into the parts.
+- **Groove height:** the groove's lower face above the parts' bottom edge. With Blum slides it starts at Blum's 13 mm recess, and the reply warns when they differ.
+- **Bottom play:** how much smaller than groove to groove the bottom is made, in total each way.
+
+The grooves are drawn in the sketch `DB_Grooves`. They stop out of sight behind the front and back,
+and the reply warns when one is too deep to, or when the grooves'
+and dados' run-out is wider than the gap between parts. A bottom of another thickness than the sides is
+drawn in `DB_Bottom`, below the job's material, to be cut from its own sheet.
+
 ## Slides
 
 The **Slides** field fills in the clearances from the slide maker's published spec sheet. Numbers
