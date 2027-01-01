@@ -131,6 +131,24 @@ mod tests {
         assert!(near(p[4].at[0] - (p[3].at[0] + p[3].length), 12.7));
     }
 
+    /// An empty form reads as the manifest's defaults.
+    #[test]
+    fn an_empty_form_is_the_manifests_defaults() {
+        let given: Value = serde_json::from_str(crate::DEFAULTS).unwrap();
+        let (a, b) = (Spec::from_form(&json!({})).unwrap(), Spec::from_form(&given).unwrap());
+        for (x, y) in [
+            (a.width, b.width),
+            (a.height, b.height),
+            (a.depth, b.depth),
+            (a.thickness, b.thickness),
+            (a.bottom_thickness, b.bottom_thickness),
+            (a.gap, b.gap),
+        ] {
+            assert!((x - y).abs() < 1e-9, "{x} against {y}");
+        }
+        assert_eq!(a.inches, b.inches);
+    }
+
     #[test]
     fn sizes_in_mm_and_their_own_units() {
         let s = Spec::from_form(&json!({"units": "mm", "width": "400", "thickness": "1/2 in"})).unwrap();

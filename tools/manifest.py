@@ -26,7 +26,7 @@ S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out")
 man = {
  "id": "drawer-box", "name": "CAMCarve Drawer Box", "version": "0.1.0", "min_host_version": "0.65.0",
- "description": "A drawer box's parts laid flat on the sheet: set the box's size and material, and its sides, front, back and bottom are drawn as sketches.",
+ "description": "A drawer box's parts laid flat on the sheet: set the box's size and thicknesses, and its sides, front, back and bottom are drawn as sketches.",
  "capabilities": ["commands@0.2", "dialog@0.1"],
  "runtime": {
   "module": "drawerbox.wasm",

@@ -2,7 +2,7 @@
 name = "drawerbox-plugin"
 version = "0.1.0"
 edition = "2024"
-description = "CAMCarve Drawer Box: a drawer box's parts laid flat with their joints, drawn as sketches, with routing toolpaths, for SolidCraft"
+description = "CAMCarve Drawer Box: a drawer box's parts laid flat, drawn as sketches, for SolidCraft"
 license = "Apache-2.0"
 publish = false
 
