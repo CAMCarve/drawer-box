@@ -66,7 +66,7 @@ S = "Part Labels"
 f("labels_enable", S, "Engraved part labels", "Each part's name (LEFT SIDE, RIGHT SIDE, FRONT, BACK, BOTTOM) engraved on its inside face in single-stroke capitals, between the bottom's groove and the top, clear of the joints and the front's holes. With toolpaths, engraved by the Engraving tool", type="boolean", default=False)
 LB = {"x-solidcraft-visible-when": {"field": "labels_enable", "eq": True}}
 length("label_height", S, "Text height", "1/2 in", "The capitals' height", **LB)
-length("label_depth", S, "Engrave depth", "1/32 in", "How deep the labels are cut: less than the thinnest part", **LB)
+length("label_depth", S, "Engrave depth", "1/32 in", "How deep the labels are cut, less than the thinnest part", **LB)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 S = "Toolpaths"

@@ -79,7 +79,6 @@ fn last_run() -> Result<Vec<String>, PluginError> {
         .unwrap_or_default())
 }
 
-/// A sketch of closed outlines on the material's top; its id.
 /// A sketch of open strokes (the labels), with the curve ids its lines made: the engrave follows them.
 fn draw_strokes(name: &str, strokes: &[Vec<geom::P>]) -> Result<(u64, Vec<String>), PluginError> {
     run("sketch.create", &json!({ "plane": "XY", "name": name }))?;
@@ -91,6 +90,7 @@ fn draw_strokes(name: &str, strokes: &[Vec<geom::P>]) -> Result<(u64, Vec<String
     Ok((finish()?, curves))
 }
 
+/// A sketch of closed outlines on the material's top; its id.
 fn draw<'a>(name: &str, outlines: impl Iterator<Item = &'a Vec<geom::P>>) -> Result<u64, PluginError> {
     run("sketch.create", &json!({ "plane": "XY", "name": name }))?;
     for points in outlines {
@@ -179,17 +179,23 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let designs = routing::design_tools(&list);
     let key = routing::tool_key(p).filter(|_| toolpaths);
     let tool = routing::picked(&designs, key.as_deref())?;
-    let spec = drawer::Spec::from_form(&routing::with_tool(p, tool))?;
+    let mut spec = drawer::Spec::from_form(&routing::with_tool(p, tool))?;
     if toolpaths {
         routing::check(&spec, tool)?;
+    }
+    // The engraving tool, before the labels are placed: they keep clear by its cut's width.
+    let engrave = if toolpaths { routing::engrave_tool(&spec, &designs, p)? } else { None };
+    if let (Some(t), Some((_, depth))) = (engrave, spec.labels) {
+        spec.engrave_width = routing::cut_width(t, depth);
     }
     // The design's job, which the parts are laid out on: read before they are.
     let held = run("routing.job_setup", &json!({}))?;
     let corner = job::corner(&held);
     let plan = drawer::plan(&spec, corner);
     let parts = &plan.parts;
-    drawer::labels(&spec, parts).map_err(|e| bad("label_height", e))?;
-    let engrave = if toolpaths { routing::engrave_tool(&spec, &designs, p)? } else { None };
+    if let Some(why) = &plan.label_fault {
+        return Err(bad("label_height", why.clone()));
+    }
     let need = drawer::material_size(&spec, parts, corner);
     let (mut warnings, slide) = spec.slide.check(&spec);
     warnings.extend(spec.notch_warning());
@@ -235,7 +241,12 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         + draw_calls(&plan)
         + if toolpaths { bits.calls.len() + cuts.len() + cuts.iter().filter(|c| c.off).count() + 2 } else { 0 };
     if needed > CALL_BUDGET {
-        let (field, fix) = if spec.labels.is_some() { ("labels_enable", "turn the part labels off") } else { ("screw_count", "use fewer holes") };
+        // The labels are blamed only when the drawer fits without them.
+        let label_calls = usize::from(!plan.labels.is_empty()) * (2 + plan.labels.len())
+            + usize::from(!plan.bottom_label.is_empty()) * (2 + plan.bottom_label.len())
+            + cuts.iter().filter(|c| c.curves).map(|c| 1 + usize::from(c.off)).sum::<usize>();
+        let (field, fix) =
+            if needed - label_calls <= CALL_BUDGET { ("labels_enable", "turn the part labels off") } else { ("screw_count", "use fewer holes") };
         return Err(bad(field, format!("this drawer takes {needed} host commands, more than a run can make ({CALL_BUDGET}): {fix}")));
     }
     if toolpaths {

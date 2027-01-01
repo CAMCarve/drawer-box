@@ -41,6 +41,9 @@ pub struct Spec {
     pub front: Front,
     /// Each part's name engraved on its inside face: the text's height and the engraving's depth.
     pub labels: Option<(f64, f64)>,
+    /// How wide the engraving tool cuts at the labels' depth, once one is picked: the labels keep
+    /// half of it (or of the cutting bit, the wider) clear of every cut round them.
+    pub engrave_width: f64,
     /// The end mill the joints are cut with: the dogbones are sized for it.
     pub bit: f64,
     /// Dogbones in the inside corners a square part seats in.
@@ -88,6 +91,7 @@ impl Spec {
             relief: form::flag(p, "corner_relief", true)?,
             gap: at_least_0(p, "gap", 12.7, k)?,
             labels: None,
+            engrave_width: 0.0,
         };
         if by_opening {
             // A clearance left out is the slide's, as the form fills it in, else the form's own.
@@ -425,6 +429,8 @@ pub struct Plan {
     /// The part labels' strokes on the job's material, and the bottom's when it is on its own sheet.
     pub labels: Vec<Vec<P>>,
     pub bottom_label: Vec<Vec<P>>,
+    /// Why the labels don't fit, refused by the run before anything is drawn.
+    pub label_fault: Option<String>,
     pub unrelieved: usize,
 }
 
@@ -442,43 +448,72 @@ fn label_text(name: &str) -> &'static str {
     }
 }
 
+/// How far in from each end of a part its joint reaches, where a label must not go: the sides'
+/// dados (their setback and width), the front's and back's tongues in them, the box joint's
+/// fingers, the butted parts' ends; the bottom's edges in its grooves.
+fn joint_band(s: &Spec, p: &Part) -> f64 {
+    let side = p.name.ends_with("side");
+    match (p.name, s.joint) {
+        ("Bottom", _) => s.bottom.depth,
+        (_, Joint::Dado { depth, setback, .. }) => {
+            if side {
+                setback + s.thickness
+            } else {
+                depth
+            }
+        }
+        (_, Joint::Box { .. }) => s.thickness,
+        (_, Joint::Butt) => {
+            if side {
+                s.thickness
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
 /// Where a part's label is centred, in the part's own terms, or why it doesn't fit: along its
-/// middle and up the face between the bottom's groove and the top (or a finger pull's cutout). On
-/// the front, a label that would cross a hole moves a quarter of the way along.
+/// middle, clear of the joints at its ends, and up the face between the bottom's groove and the
+/// top (or a finger pull's cutout). On the front, a label that would cross a hole moves a quarter
+/// of the way along, if it is still clear of the joints there. The margin round the strokes' centre
+/// lines is half the wider of the cutting bit and the engraving's cut.
 fn label_at(s: &Spec, p: &Part, h: f64) -> Result<P, String> {
     let text = label_text(p.name);
     let w = font::width(text, h);
+    let m = s.bit.max(s.engrave_width) / 2.0;
+    let band = joint_band(s, p);
     let (floor, top) = match p.name {
-        "Bottom" => (0.0, p.width),
+        "Bottom" => (s.bottom.depth, p.width - s.bottom.depth),
         "Back" if s.bottom.fit == Fit::SlideIn => (0.0, p.width),
         "Front" => (s.bottom.top(s.bottom_thickness), p.width - s.front.cutout().map_or(0.0, |(_, d)| d)),
         _ => (s.bottom.top(s.bottom_thickness), p.width),
     };
-    // Room round the text for the joints at the ends, and the engraving tool's width.
-    let (room_along, room_up) = (p.length - 2.0 * (s.thickness + s.joint.setback()), top - floor);
-    if w > room_along - s.bit || h > room_up - s.bit {
+    let (room_along, room_up) = ((p.length - 2.0 * band - 2.0 * m).max(0.0), (top - floor - 2.0 * m).max(0.0));
+    if w > room_along || h > room_up {
         return Err(format!(
             "{} labels don't fit the {}: it has {} along and {} up for them. Make the label height smaller",
             s.show(h),
             p.name.to_lowercase(),
-            s.show((room_along - s.bit).max(0.0)),
-            s.show((room_up - s.bit).max(0.0))
+            s.show(room_along),
+            s.show(room_up)
         ));
     }
     let y = (floor + top) / 2.0;
+    let inside = |x: f64| x - w / 2.0 - m >= band - 1e-9 && x + w / 2.0 + m <= p.length - band + 1e-9;
     let clear = |x: f64| {
-        s.front_holes().iter().all(|o| {
-            let (r, m) = (o.diameter / 2.0, s.bit / 2.0);
-            let dx = (o.at[0] - x).abs() - w / 2.0 - m;
-            let dy = (o.at[1] - y).abs() - h / 2.0 - m;
-            dx > r || dy > r
-        })
+        p.name != "Front"
+            || s.front_holes().iter().all(|o| {
+                let r = o.diameter / 2.0;
+                let dx = (o.at[0] - x).abs() - w / 2.0 - m;
+                let dy = (o.at[1] - y).abs() - h / 2.0 - m;
+                dx > r || dy > r
+            })
     };
     let xs = if p.name == "Front" { vec![p.length / 2.0, p.length / 4.0, 3.0 * p.length / 4.0] } else { vec![p.length / 2.0] };
-    xs.into_iter()
-        .find(|&x| clear(x) || p.name != "Front")
-        .map(|x| [x, y])
-        .ok_or_else(|| "the front's label meets its holes wherever it goes: make the label height smaller, or turn the labels off".to_string())
+    xs.into_iter().find(|&x| inside(x) && clear(x)).map(|x| [x, y]).ok_or_else(|| {
+        "the front's label meets its holes or its joints wherever it goes: make the label height smaller, or turn the labels off".to_string()
+    })
 }
 
 /// The labels' strokes for the parts as laid out, or why they don't fit.
@@ -598,9 +633,11 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
         .filter(|p| p.name == "Front")
         .flat_map(|p| s.front_holes().into_iter().map(move |h| Hole { at: [p.at[0] + h.at[0], p.at[1] + h.at[1]], diameter: h.diameter }))
         .collect();
-    // Labels that don't fit are refused by `Spec::from_form`'s caller before the plan is drawn.
-    let (labels, bottom_label) = labels(s, &parts).unwrap_or_default();
-    Plan { parts, dados, grooves, holes, labels, bottom_label, unrelieved }
+    let (labels, bottom_label, label_fault) = match labels(s, &parts) {
+        Ok((on, off)) => (on, off, None),
+        Err(e) => (Vec::new(), Vec::new(), Some(e)),
+    };
+    Plan { parts, dados, grooves, holes, labels, bottom_label, label_fault, unrelieved }
 }
 
 /// The bottom's groove (or rabbet) in each part that holds it, on its inside face: from the
@@ -1329,6 +1366,92 @@ mod label_tests {
         let s = Spec::from_form(&json!({"labels_enable": true, "label_height": "4"})).unwrap();
         let e = labels(&s, &plan(&s, [0.0, 0.0]).parts).unwrap_err();
         assert!(e.contains("don't fit"), "{e}");
+    }
+
+    /// Whether two boxes (low, high corners) overlap.
+    fn meet(a: ([f64; 2], [f64; 2]), b: ([f64; 2], [f64; 2])) -> bool {
+        a.0[0] < b.1[0] && b.0[0] < a.1[0] && a.0[1] < b.1[1] && b.0[1] < a.1[1]
+    }
+
+    #[test]
+    fn every_label_keeps_clear_of_every_cut_round_it() {
+        let mut placed = 0;
+        for joint in ["dado", "box", "butt"] {
+            for fit in ["groove", "slide_in", "rabbet"] {
+                for (style, pull) in [("box", "none"), ("box", "handle"), ("integral", "knob"), ("integral", "finger")] {
+                    for slide in ["none", "blum_563h"] {
+                        for (width, height) in [("10", "4"), ("16", "6"), ("24", "8")] {
+                            let form = json!({"labels_enable": true, "joint": joint, "bottom_fit": fit, "front_style": style, "pull": pull, "slide": slide,
+                                "width": width, "height": height, "label_height": "3/4", "bottom_thickness": "1/2"});
+                            let Ok(s) = Spec::from_form(&form) else { continue };
+                            let pl = plan(&s, [0.0, 0.0]);
+                            if pl.label_fault.is_some() {
+                                continue;
+                            }
+                            let m = s.bit / 2.0;
+                            let cuts: Vec<_> = pl.dados.iter().chain(&pl.grooves).map(|c| bounds(std::slice::from_ref(c))).collect();
+                            for p in &pl.parts {
+                                let [x, y] = label_at(&s, p, 19.05).unwrap();
+                                let (lo, hi) = bounds(&font::centred(label_text(p.name), [p.at[0] + x, p.at[1] + y], 19.05));
+                                let (lo, hi) = ([lo[0] - m, lo[1] - m], [hi[0] + m, hi[1] + m]);
+                                let at = format!("{} in {form}", p.name);
+                                // Inside the part, past the joints at its ends.
+                                let band = joint_band(&s, p);
+                                assert!(lo[0] >= p.at[0] + band - 1e-6 && hi[0] <= p.at[0] + p.length - band + 1e-6, "along: {at}");
+                                assert!(lo[1] >= p.at[1] - 1e-6 && hi[1] <= p.at[1] + p.width + 1e-6, "up: {at}");
+                                // Clear of the joints' shoulders in its outline (box fingers, notches, the finger pull).
+                                for q in p.outline.iter().filter(|q| q[0] > lo[0] && q[0] < hi[0]) {
+                                    assert!(q[1] <= lo[1] + 1e-6 || q[1] >= hi[1] - 1e-6, "outline corner {q:?} in the label: {at}");
+                                }
+                                // Clear of the dados, grooves and rabbets, and the holes.
+                                if p.on_job {
+                                    for c in &cuts {
+                                        assert!(!meet((lo, hi), *c), "a dado or groove {c:?} under the label: {at}");
+                                    }
+                                }
+                                for h in pl.holes.iter().filter(|_| p.name == "Front") {
+                                    let r = h.diameter / 2.0;
+                                    assert!(
+                                        !meet((lo, hi), ([h.at[0] - r, h.at[1] - r], [h.at[0] + r, h.at[1] + r])),
+                                        "a hole under the label: {at}"
+                                    );
+                                }
+                                placed += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(placed > 300, "{placed}");
+    }
+
+    #[test]
+    fn a_moved_front_label_stays_clear_of_the_joint() {
+        // The review's case: a centred knob moves the label towards the front's end, where the box
+        // joint's fingers are. There it is refused, or clear of them.
+        for (joint, width, text) in [("box", "12", "1 1/2"), ("dado", "10", "1.18")] {
+            let s = Spec::from_form(&json!({"labels_enable": true, "joint": joint, "front_style": "integral", "pull": "knob", "width": width, "height": "8", "label_height": text})).unwrap();
+            let pl = plan(&s, [0.0, 0.0]);
+            let front = pl.parts.iter().find(|p| p.name == "Front").unwrap();
+            let h = s.labels.unwrap().0;
+            match label_at(&s, front, h) {
+                Ok([x, _]) => {
+                    let w = font::width("FRONT", h);
+                    assert!(x - w / 2.0 >= joint_band(&s, front) && x + w / 2.0 <= front.length - joint_band(&s, front), "{joint}");
+                }
+                Err(e) => assert!(e.contains("joints"), "{e}"),
+            }
+            assert!(pl.label_fault.is_some() || pl.labels.iter().flatten().all(|q| q[0] > front.at[0] + s.thickness || q[0] < front.at[0]));
+        }
+    }
+
+    #[test]
+    fn a_wide_engraving_keeps_the_label_further_in() {
+        let mut s = Spec::from_form(&json!({"labels_enable": true, "height": "2", "label_height": "1"})).unwrap();
+        assert!(plan(&s, [0.0, 0.0]).label_fault.is_none());
+        s.engrave_width = 12.0;
+        assert!(plan(&s, [0.0, 0.0]).label_fault.unwrap().contains("don't fit"), "a 12 mm cut leaves no room up a 2 in side");
     }
 
     #[test]

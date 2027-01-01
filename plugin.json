@@ -576,7 +576,7 @@
             },
             "label_depth": {
               "title": "Engrave depth",
-              "description": "How deep the labels are cut: less than the thinnest part: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "How deep the labels are cut, less than the thinnest part: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "1/32 in",
               "x-solidcraft-visible-when": {

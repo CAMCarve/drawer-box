@@ -66,6 +66,28 @@ pub struct DesignTool {
     pub diameter: f64,
     /// Its numbers on the machines the design names.
     pub numbers: Vec<u32>,
+    /// A V-bit's or tapered ball nose's included angle, degrees; 0 when it has none.
+    pub angle_deg: f64,
+    /// A V-bit's flat tip, or a tapered ball nose's ball, as diameters: mm, 0 when none.
+    pub tip_diameter: f64,
+}
+
+/// How wide `t` cuts at `depth`: a V-bit its tip and its sides' spread, a ball nose its ball's
+/// chord, a tapered ball nose its ball then its taper; never wider than the tool. A tool with no
+/// angle given counts at its full diameter.
+pub fn cut_width(t: &DesignTool, depth: f64) -> f64 {
+    let ball = |r: f64, d: f64| if d >= r { 2.0 * r } else { 2.0 * (r * r - (r - d) * (r - d)).max(0.0).sqrt() };
+    let spread = |d: f64| 2.0 * d * (t.angle_deg.to_radians() / 2.0).tan();
+    let w = match t.kind.as_str() {
+        "v_bit" if t.angle_deg > 0.0 => t.tip_diameter + spread(depth),
+        "ball_nose" => ball(t.diameter / 2.0, depth),
+        "tapered_ball_nose" if t.angle_deg > 0.0 && t.tip_diameter > 0.0 => {
+            let r = t.tip_diameter / 2.0;
+            ball(r, depth) + spread((depth - r).max(0.0))
+        }
+        _ => t.diameter,
+    };
+    if t.diameter > 0.0 { w.min(t.diameter) } else { w }
 }
 
 /// The design's tools, as `routing.list` holds them (empty when the design has none).
@@ -84,6 +106,13 @@ pub fn design_tools(list: &Value) -> Vec<DesignTool> {
                     numbers: t["numbers"]
                         .as_array()
                         .map(|ns| ns.iter().filter_map(|n| n["number"].as_u64()).map(|n| n as u32).collect())
+                        .unwrap_or_default(),
+                    angle_deg: t["angle_deg"].as_f64().unwrap_or_default(),
+                    // A tapered ball nose's tip is given as its radius.
+                    tip_diameter: t["tip_diameter"]
+                        .as_f64()
+                        .filter(|d| *d > 0.0)
+                        .or_else(|| t["tip_radius"].as_f64().map(|r| 2.0 * r))
                         .unwrap_or_default(),
                 })
                 .collect()
@@ -351,6 +380,8 @@ mod tests {
             kind: kind.into(),
             diameter,
             numbers: vec![n],
+            angle_deg: 0.0,
+            tip_diameter: 0.0,
         };
         vec![t("1/4 in end mill", "end_mill", 6.35, 2), t("60 deg V-bit", "v_bit", 12.7, 5), t("1/8 in end mill", "end_mill", 3.175, 1)]
     }
@@ -455,6 +486,30 @@ mod tests {
         let off = spec(json!({}));
         assert!(engrave_tool(&off, &tools, &json!({})).unwrap().is_none());
         assert!(!cuts(&off, &plan(&off, [0.0, 0.0]), MILL, None).iter().any(|c| c.curves));
+    }
+
+    #[test]
+    fn engraving_tools_cut_as_wide_as_their_shape_at_the_depth() {
+        let t = |kind: &str, diameter, angle_deg, tip_diameter| DesignTool {
+            id: String::new(),
+            name: String::new(),
+            kind: kind.into(),
+            diameter,
+            numbers: vec![],
+            angle_deg,
+            tip_diameter,
+        };
+        // A 60 degree V-bit 1 mm deep: 2 tan 30 = 1.1547.
+        assert!((cut_width(&t("v_bit", 12.7, 60.0, 0.0), 1.0) - 1.1547).abs() < 1e-4);
+        assert!((cut_width(&t("v_bit", 12.7, 60.0, 0.5), 1.0) - 1.6547).abs() < 1e-4);
+        assert_eq!(cut_width(&t("v_bit", 3.0, 90.0, 0.0), 5.0), 3.0, "never wider than the tool");
+        // A 1/4 in ball nose 1/32 in deep: 2 sqrt(3.175² − 2.381²) = 4.2.
+        assert!((cut_width(&t("ball_nose", 6.35, 0.0, 0.0), 0.79375) - 4.2).abs() < 0.01);
+        assert_eq!(cut_width(&t("ball_nose", 6.35, 0.0, 0.0), 4.0), 6.35);
+        // A tapered ball nose with a 1 mm ball, 10 degrees, 2 mm deep: the ball, then the taper.
+        let w = cut_width(&t("tapered_ball_nose", 6.35, 10.0, 1.0), 2.0);
+        assert!((w - (1.0 + 2.0 * 1.5 * 5f64.to_radians().tan())).abs() < 1e-9, "{w}");
+        assert_eq!(cut_width(&t("v_bit", 6.35, 0.0, 0.0), 1.0), 6.35, "no angle: the full diameter");
     }
 
     #[test]
