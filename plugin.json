@@ -377,7 +377,7 @@
             },
             "screw_inset": {
               "title": "Screw inset",
-              "description": "The screw holes' centres in from the front's ends and from its top and bottom edges (the lower row keeps above the bottom's groove): a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "description": "The screw holes' centres in from the front's ends, and with two rows from its top and bottom edges: the lower row must clear the bottom's groove: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "1 1/2 in",
               "x-solidcraft-visible-when": {
@@ -439,7 +439,7 @@
             },
             "pull_at": {
               "title": "Pull height",
-              "description": "Where the pull's holes are up the front: centred on the face above the bottom's groove, or a set distance below the top edge",
+              "description": "Where the pull's holes are up the front: at half its height, or a set distance below the top edge",
               "type": "string",
               "default": "centre",
               "oneOf": [

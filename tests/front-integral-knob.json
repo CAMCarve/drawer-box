@@ -1,6 +1,6 @@
 {
   "entry": "drawer-box",
-  "description": "An integral front with a knob: one 5 mm hole centred along the front and up its face above the bottom's groove (16 mm up), 83 mm up",
+  "description": "An integral front with a knob: one 5 mm hole centred along the front and at half its 150 mm height",
   "params": {
     "units": "mm",
     "width": "400",
@@ -22,7 +22,7 @@
         "front_holes": [
           {
             "along": "185 mm",
-            "up": "83 mm",
+            "up": "75 mm",
             "diameter": "5 mm"
           }
         ],

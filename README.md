@@ -48,8 +48,8 @@ drawn in `DB_Bottom`, below the job's material, to be cut from its own sheet.
 - **Integral:** the box's front is the drawer's show face. No screw holes.
 
 **Pull:** none, a knob (one hole), a handle (two holes at a set spacing), or a finger-pull cutout
-down from the middle of the top edge. Holes are centred along the front, and centred up its face
-above the bottom's groove or a set distance below the top. The holes are drawn in `DB_Holes`, and
+down from the middle of the top edge. Holes are centred along the front, and at half the front's
+height or a set distance below the top. The holes are drawn in `DB_Holes`, and
 the reply lists them from the front's bottom-left corner. Holes that would fall in a joint, the
 groove, a cutout or each other are refused with the reason.
 

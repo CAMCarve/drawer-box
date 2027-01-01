@@ -96,6 +96,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     warnings.extend(spec.recess_warning());
     warnings.extend(spec.groove_warning());
     warnings.extend(spec.open_dado_warning());
+    warnings.extend(spec.front.warning());
     warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {

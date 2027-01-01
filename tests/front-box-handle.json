@@ -22,7 +22,7 @@
   "expect": {
     "reply": {
       "result": {
-        "front": "a box front for a false front, screwed on through 2 holes 4 mm across; a handle, two holes 5 mm across, 96 mm apart",
+        "front": "a box front for a false front, screwed on through 2 holes 4 mm across, in one row; a handle, two holes 5 mm across, 96 mm apart",
         "front_holes": [
           {
             "along": "137 mm",

@@ -161,6 +161,7 @@ impl Spec {
             height: self.height,
             hidden: t - self.joint.cross_end_in(t),
             floor: self.bottom.top(self.bottom_thickness),
+            bit: self.bit,
         }
     }
 
@@ -1189,7 +1190,7 @@ mod front_tests {
         let p = plan(&s, [100.0, 50.0]);
         let f = &p.parts[2];
         assert_eq!(p.holes.len(), 3);
-        assert_eq!(p.holes[0].at, [f.at[0] + 185.0, f.at[1] + 83.0], "the knob, centred");
+        assert_eq!(p.holes[0].at, [f.at[0] + 185.0, f.at[1] + 75.0], "the knob, centred");
         assert_eq!(p.holes[1].at, [f.at[0] + 30.0, f.at[1] + 83.0]);
         let list = cut_list(&s, &p.parts);
         assert!(list[1].get("notes").is_none(), "a box front is no show face");

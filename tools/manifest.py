@@ -52,13 +52,13 @@ choice("front_style", S, "Front", "box", [("box", "Box front, for a false front"
 f("screw_count", S, "Screws a row", "How many screw holes in each row, spread evenly between the insets", type="string", default="2", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
 f("screw_rows", S, "Rows of screws", "1: one row, centred up the front above the bottom's groove. 2: a row near the bottom and one near the top", type="string", default="1", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
 length("screw_diameter", S, "Screw hole diameter", "3/16 in", "The screws' clearance holes, drilled through the box front", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
-length("screw_inset", S, "Screw inset", "1 1/2 in", "The screw holes' centres in from the front's ends and from its top and bottom edges (the lower row keeps above the bottom's groove)", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
+length("screw_inset", S, "Screw inset", "1 1/2 in", "The screw holes' centres in from the front's ends, and with two rows from its top and bottom edges: the lower row must clear the bottom's groove", **{"x-solidcraft-visible-when": {"field": "front_style", "eq": "box"}})
 PULLED = {"x-solidcraft-visible-when": {"any": [{"field": "pull", "eq": "knob"}, {"field": "pull", "eq": "handle"}]}}
 FINGER = {"x-solidcraft-visible-when": {"field": "pull", "eq": "finger"}}
 choice("pull", S, "Pull", "none", [("none", "None"), ("knob", "Knob: one hole"), ("handle", "Handle: two holes"), ("finger", "Finger pull cutout")], "Holes for a knob or handle, drilled through the front at its centre, or a finger-pull cutout down from the middle of its top edge. With a box front, the false front takes the same")
 length("pull_spacing", S, "Handle hole spacing", "3 in", "The handle's two holes, centre to centre", **{"x-solidcraft-visible-when": {"field": "pull", "eq": "handle"}})
 length("pull_diameter", S, "Pull hole diameter", "3/16 in", "The pull's screw holes, drilled through", **PULLED)
-choice("pull_at", S, "Pull height", "centre", [("centre", "Centred up the front"), ("top", "A set distance below the top")], "Where the pull's holes are up the front: centred on the face above the bottom's groove, or a set distance below the top edge", **PULLED)
+choice("pull_at", S, "Pull height", "centre", [("centre", "Centred up the front"), ("top", "A set distance below the top")], "Where the pull's holes are up the front: at half its height, or a set distance below the top edge", **PULLED)
 length("pull_drop", S, "Pull below the top", "1 1/2 in", "The pull's holes' centre below the front's top edge", **{"x-solidcraft-visible-when": {"all": [PULLED["x-solidcraft-visible-when"], {"field": "pull_at", "eq": "top"}]}})
 length("finger_width", S, "Finger pull width", "3 in", "The cutout's width, centred along the front's top edge", **FINGER)
 length("finger_depth", S, "Finger pull depth", "3/4 in", "How far down from the top edge the cutout goes. The profile rounds its bottom corners with the bit", **FINGER)
