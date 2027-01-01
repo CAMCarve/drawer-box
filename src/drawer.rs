@@ -780,8 +780,15 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
                 notes.push("the drawer's show face".to_string());
             }
             if let Some((n, h)) = p.notch {
-                // With corner relief, the notches' inside corners are dogboned like the joints'.
-                let corners = if s.relief { "dogboned, as the joints' are" } else { "rounded to the bit's radius" };
+                // As the outline has them: dogboned with corner relief, unless too tight for one, when
+                // the notch's inside corner is still a point of it.
+                let corner = [p.at[0] + n, p.at[1] + h];
+                let square = p.outline.iter().any(|q| (q[0] - corner[0]).abs() < 1e-6 && (q[1] - corner[1]).abs() < 1e-6);
+                let corners = match (s.relief, square) {
+                    (true, false) => "dogboned",
+                    (true, true) => "too tight for a dogbone, so the profile leaves them rounded to the bit's radius",
+                    (false, _) => "rounded to the bit's radius",
+                };
                 notes.push(format!(
                     "notched {} long by {} high at each bottom corner, for the slides; the notches' inside corners are {corners}",
                     s.show(n),
@@ -979,8 +986,18 @@ mod notch_tests {
         let mut r = s.clone();
         r.relief = true;
         let rp = plan(&r, [0.0, 0.0]).parts;
-        assert!(rp[3].outline.len() > o.len(), "the notches' dogbones are drawn");
-        assert!(cut_list(&r, &rp)[2]["notes"].as_str().unwrap().contains("the notches' inside corners are dogboned, as the joints' are"));
+        assert_eq!(plan(&r, [0.0, 0.0]).unrelieved, 0, "the notches' dogbones are drawn");
+        assert!(cut_list(&r, &rp)[2]["notes"].as_str().unwrap().contains("the notches' inside corners are dogboned;"));
+        // A notch too low for a 6 mm bit's dogbone (3 mm, under a back standing on a bottom 4 mm
+        // up): left, and said so, as the run warns.
+        let tight = Spec::from_form(&json!({"units": "mm", "width": "400", "height": "100", "depth": "450", "thickness": "12", "joint_bit": "6",
+            "bottom_fit": "slide_in", "slide": "blum_563h", "groove_height": "4"}))
+        .unwrap();
+        let tp = plan(&tight, [0.0, 0.0]);
+        let h = tp.parts[3].notch.map_or(0.0, |(_, h)| h);
+        assert!(h > 0.0 && h < 4.3, "a low notch: {h}");
+        assert!(tp.unrelieved >= 2, "{h}");
+        assert!(cut_list(&tight, &tp.parts)[2]["notes"].as_str().unwrap().contains("too tight for a dogbone"), "{h}");
         assert_eq!(
             list[3]["notes"],
             "cut from its own 6.35 mm sheet: drawn below the job's material; fitted 13 mm up from the sides' bottom edge, for the slides"
@@ -1235,8 +1252,9 @@ mod bottom_tests {
         let lp = plan(&low, [0.0, 0.0]);
         assert_eq!(lp.parts[3].notch, Some((23.0, 3.0)));
         assert!(cut_list(&low, &lp.parts)[2]["notes"].as_str().unwrap().starts_with(
-            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the notches' inside corners are dogboned, as the joints' are; "
+            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the notches' inside corners are too tight for a dogbone, so the profile leaves them rounded to the bit's radius; "
         ));
+        assert_eq!(lp.unrelieved, 2, "as the run warns");
     }
 
     #[test]
