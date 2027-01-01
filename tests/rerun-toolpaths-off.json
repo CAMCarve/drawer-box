@@ -1,0 +1,16 @@
+{
+  "entry": "drawer-box",
+  "description": "Toolpaths off on a design an earlier run made toolpaths in: the last run's toolpaths are deleted with its sketches, so none is left cutting a sketch that is gone",
+  "design": "design-rerun.sc",
+  "params": {
+    "create_toolpaths": false
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "toolpaths": [],
+        "warnings": []
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "entry": "drawer-box",
+  "description": "A second run on a design the defaults' run made: the last run's toolpaths, sketches and drawings are deleted first, so it leaves one set of each, in cutting order, and its bits are reused",
+  "design": "design-rerun.sc",
+  "params": {},
+  "expect": {
+    "reply": {
+      "result": {
+        "toolpaths": [
+          "DB - Bottom Grooves (0.25 in deep)",
+          "DB - Dados (0.25 in deep)",
+          "DB - Screw Holes (0.5394 in deep)",
+          "DB - Parts Profile (0.5 in deep)",
+          "DB - Bottom Profile (own sheet) (0.25 in deep)"
+        ],
+        "cut_with": [
+          "DB_EndMill",
+          "DB_ScrewDrill"
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

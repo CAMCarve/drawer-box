@@ -11,7 +11,8 @@
         "warnings": [
           "the design's job has its corner at 1.9685 in, 1.1811 in: the run keeps it and lays the parts out from there",
           "the design's job has 0.9843 in thick material and the sides are 0.5 in thick: the run changes neither. Make the two the same",
-          "the job's material grows to hold the parts: 15.748 in x 11.811 in becomes 43.5 in x 13.5 in"
+          "the job's material grows to hold the parts: 15.748 in x 11.811 in becomes 43.5 in x 13.5 in",
+          "DB_ScrewDrill has no cutting data for MDF: G-code export refuses its toolpaths until the Tool Database (Routing tab) has some"
         ]
       }
     }

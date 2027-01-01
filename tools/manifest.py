@@ -40,7 +40,7 @@ length("dado_setback", S, "Dado setback", "1/4 in", "How far the dados are in fr
 f("dado_blind", S, "Stopped dados", "Stop the dados short of the sides' top, so the joint doesn't show there; the front's and back's top corners are cut back to cover the dados' ends. Off: the dados run through", type="boolean", default=False, **{"x-solidcraft-visible-when": DADO})
 length("blind_stop", S, "Stop short of the top by", "1/2 in", "Stopped dados: how far short of the sides' top they end", **{"x-solidcraft-visible-when": {"all": [DADO, {"field": "dado_blind", "eq": True}]}})
 f("fingers", S, "Fingers", "How many equal fingers up each corner: the sides hold the bottom one (and, with an odd count, the top one), the front and back the others", type="string", default="5", **{"x-solidcraft-visible-when": {"field": "joint", "eq": "box"}})
-length("joint_bit", S, "Joint bit diameter", "1/4 in", "The end mill the joints are cut with: the dados must be wider than it, the fingers too, and the dogbones are sized for it")
+length("joint_bit", S, "Joint bit diameter", "1/8 in", "The end mill the drawer is cut with, when Toolpaths › Cutting tool is None: the dados, the bottom's grooves and the fingers must be wider than it, the dogbones are sized for it, and it cuts the parts out. A picked cutting tool's diameter takes its place", **{"x-solidcraft-visible-when": {"any": [{"field": "create_toolpaths", "eq": False}, {"field": "cut_tool", "eq": "none"}, {"field": "cut_tool", "eq": "auto"}]}})
 f("corner_relief", S, "Dogbone corner relief", "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit. Pockets run out past the parts' edges either way", type="boolean", default=True)
 S = "Bottom"
 choice("bottom_fit", S, "Bottom held", "groove", [("groove", "In a groove"), ("slide_in", "Slid in under the back"), ("rabbet", "In a rabbet")], "In a groove: a groove round all four parts holds the bottom. Slid in: grooves in the sides and front; the back stops on top of the bottom, which slides in from the back and is screwed up into it (not with a box joint). In a rabbet: a rabbet round the bottom edges, the bottom screwed up into it")
@@ -64,13 +64,24 @@ length("finger_width", S, "Finger pull width", "3 in", "The cutout's width, cent
 length("finger_depth", S, "Finger pull depth", "3/4 in", "How far down from the top edge the cutout goes. The profile rounds its bottom corners with the bit", **FINGER)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
+S = "Toolpaths"
+TP = {"x-solidcraft-visible-when": {"field": "create_toolpaths", "eq": True}}
+f("create_toolpaths", S, "Create toolpaths", "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller", type="boolean", default=True)
+f("cut_tool", S, "Cutting tool", "The end mill that pockets the grooves and dados and cuts the parts out, from the design's routing tools (the ones the Routing tab holds): only end mills are offered, and the line under the field shows the picked tool's size, speeds and feeds the design holds for it. Defaults to the design's 1/8\" end mill. None: the Joint bit diameter, in Corners. The front's holes are drilled with the run's own drills, at the holes' sizes", **{"$ref": "#/$defs/end_mill", **TP})
+f("material", S, "Material", "The material the job is cut from, out of Routing's material database. Starts on the job's; picking another changes the job's, for every toolpath in the design, and the reply names the others it affects. The line under the field says which bits have no cutting data for it", **{"$ref": "#/$defs/material", **TP})
 man = {
  "id": "drawer-box", "name": "CAMCarve Drawer Box", "version": "0.1.0", "min_host_version": "0.65.0",
- "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list.",
+ "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list and their toolpaths.",
  "capabilities": ["commands@0.2", "dialog@0.1"],
+ "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"},
+           # "auto": not touched yet, so the form can tell its default from a None picked by hand.
+           "end_mill": {"type": "string", "default": "auto", "x-solidcraft-choices": "hook"},
+           "material": {"type": "string", "default": "job", "x-solidcraft-choices": "hook"}},
  "runtime": {
   "module": "drawerbox.wasm",
-  "commands": sorted(["document.inspect", "routing.job_setup", "sketch.circle.center", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
+  "commands": sorted(["document.inspect", "routing.job_setup", "routing.library.list", "routing.list", "routing.material.list", "routing.tool.add", "routing.tool.delete",
+                      "routing.tool.edit", "routing.toolpath.delete", "routing.toolpath.drill", "routing.toolpath.enable", "routing.toolpath.pocket",
+                      "routing.toolpath.profile", "routing.toolpath.regenerate", "sketch.circle.center", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
   "limits": {"fuel": 100000000000, "memory_mib": 128, "deadline_ms": 30000},
   "entries": [{
    "name": "drawer-box", "kind": "command", "effect": "edit", "dialog_hook": True,

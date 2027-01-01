@@ -11,6 +11,9 @@ use crate::slides::Slide;
 use crate::{bad, form};
 use serde_json::{Value, json};
 
+/// Millimetres an inch.
+pub const INCH: f64 = 25.4;
+
 /// Lengths are in mm throughout.
 pub struct Spec {
     /// Inches (the form's units) or millimetres, for what the reply says.
@@ -78,7 +81,7 @@ impl Spec {
             joint: Joint::Butt,
             bottom: Bottom { fit: Fit::Groove, depth: 0.0, height: 0.0, play: 0.0 },
             front: Front { style: Style::Integral, pull: front::Pull::None, pull_diameter: 0.0, pull_drop: None, screws: None },
-            bit: positive(p, "joint_bit", 6.35, k)?,
+            bit: positive(p, "joint_bit", 3.175, k)?,
             relief: form::flag(p, "corner_relief", true)?,
             gap: at_least_0(p, "gap", 12.7, k)?,
         };
