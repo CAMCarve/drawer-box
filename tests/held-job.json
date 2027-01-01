@@ -2,7 +2,9 @@
   "entry": "drawer-box",
   "description": "A design whose job has its corner at 50, 30 and 25 mm material, 400 x 300: the run keeps the corner and the thickness, lays the parts out from that corner, grows the material to hold them, and says all three",
   "design": "design-held-job.sc",
-  "params": {},
+  "params": {
+    "joint": "butt"
+  },
   "expect": {
     "reply": {
       "result": {

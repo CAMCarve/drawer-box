@@ -13,7 +13,9 @@ use std::cell::Cell;
 
 mod drawer;
 mod form;
+mod geom;
 mod job;
+mod joints;
 mod slides;
 
 struct Plugin;
@@ -26,6 +28,7 @@ const ENTRY: &str = "drawer-box";
 /// Every sketch and feature this plugin makes starts with this.
 const PREFIX: &str = "DB_";
 const PARTS: &str = "DB_Parts";
+const DADOS: &str = "DB_Dados";
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
@@ -62,31 +65,45 @@ fn cleanup() -> Result<(), PluginError> {
     Ok(())
 }
 
+/// A sketch of closed outlines on the material's top.
+fn draw<'a>(name: &str, outlines: impl Iterator<Item = &'a Vec<geom::P>>) -> Result<(), PluginError> {
+    run("sketch.create", &json!({ "plane": "XY", "name": name }))?;
+    for points in outlines {
+        run("sketch.line", &json!({ "points": points, "closed": true }))?;
+    }
+    run("sketch.finish", &json!({}))?;
+    Ok(())
+}
+
 fn build(p: &Value) -> Result<Value, PluginError> {
     let spec = drawer::Spec::from_form(p)?;
     // The design's job, which the parts are laid out on: read before they are.
     let held = run("routing.job_setup", &json!({}))?;
     let corner = job::corner(&held);
-    let parts = drawer::parts(&spec, corner);
-    let need = drawer::material_size(&spec, &parts, corner);
+    let plan = drawer::plan(&spec, corner);
+    let parts = &plan.parts;
+    let need = drawer::material_size(&spec, parts, corner);
     let (mut warnings, slide) = spec.slide.check(&spec);
     warnings.extend(spec.notch_warning());
+    warnings.extend(drawer::relief_warning(&plan));
+    warnings.extend(spec.gap_warning());
+    warnings.extend(spec.finger_notch_warning());
     warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {
         run("routing.job_setup", &call)?;
     }
-    run("sketch.create", &json!({ "plane": "XY", "name": PARTS }))?;
-    for part in &parts {
-        run("sketch.line", &json!({ "points": part.outline(), "closed": true }))?;
+    draw(PARTS, parts.iter().map(|p| &p.outline))?;
+    if !plan.dados.is_empty() {
+        draw(DADOS, plan.dados.iter())?;
     }
-    run("sketch.finish", &json!({}))?;
     let [w, h, d] = [spec.width, spec.height, spec.depth].map(|v| spec.show(v));
     Ok(json!({
         "box": { "width": w, "height": h, "depth": d },
         "opening": spec.opening.map(|o| json!({ "width": spec.show(o[0]), "height": spec.show(o[1]), "depth": spec.show(o[2]) })),
         "slide": slide,
-        "cut_list": drawer::cut_list(&spec, &parts),
+        "joint": spec.joint.describe(|v| spec.show(v)),
+        "cut_list": drawer::cut_list(&spec, parts),
         "warnings": warnings,
     }))
 }

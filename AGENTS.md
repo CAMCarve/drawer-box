@@ -45,3 +45,6 @@ Every change to this repository is tracked and reviewed in this repository's Git
 `src/materials.rs` and `src/own_bits.rs` are copied from the Lightbox Frame plugin (`CAMCarve/lightbox`), once
 this plugin uses them. Change them there first, then copy them here. `tools/check-shared.sh`, which CI runs, fails
 while a copy differs from that repository's `main`.
+
+`src/geom.rs` is a trimmed, hand-made copy of Lightbox Frame's `geom.rs` (and its dogbone size from `frame.rs`).
+`check-shared.sh` can't compare it: when Lightbox's dogbone or relief code changes, copy the change here by hand.

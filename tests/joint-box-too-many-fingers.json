@@ -1,0 +1,1 @@
+{"entry":"drawer-box","description":"30 fingers up a 6 in box are 0.2 in each, no wider than the 1/4 in bit: refused","params":{"joint":"box","fingers":"30"},"expect":{"error":"invalid_input"}}

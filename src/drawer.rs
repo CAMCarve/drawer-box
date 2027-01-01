@@ -3,6 +3,8 @@
 //! SolidCraft, so it is unit-tested natively (`cargo test`).
 
 use crate::craft::plugin::types::PluginError;
+use crate::geom::{P, RUN_PAST, dogbone, inside_corners, polygon, relieve};
+use crate::joints::{Band, Joint, Sizes, notched};
 use crate::slides::Slide;
 use crate::{bad, form};
 use serde_json::{Value, json};
@@ -25,6 +27,12 @@ pub struct Spec {
     /// The slide's notch at each of the back's bottom corners, from the box's outside face: its
     /// length and height, as the form gives them (the slide's to start with).
     pub notch: Option<(f64, f64)>,
+    /// How the front and back meet the sides.
+    pub joint: Joint,
+    /// The end mill the joints are cut with: the dogbones are sized for it.
+    pub bit: f64,
+    /// Dogbones in the inside corners a square part seats in.
+    pub relief: bool,
     /// Space between the parts laid out, and round them to the material's edge.
     pub gap: f64,
 }
@@ -61,6 +69,9 @@ impl Spec {
                 Some((l, h)) => Some((positive(p, "notch_length", l, k)?, positive(p, "notch_height", h, k)?)),
                 None => None,
             },
+            joint: Joint::Butt,
+            bit: positive(p, "joint_bit", 6.35, k)?,
+            relief: form::flag(p, "corner_relief", true)?,
             gap: at_least_0(p, "gap", 12.7, k)?,
         };
         if by_opening {
@@ -104,6 +115,9 @@ impl Spec {
                 ));
             }
         }
+        let box_sizes = Sizes { t: s.thickness, h: s.height, depth: s.depth, bit: s.bit, relief: s.relief };
+        let joint = Joint::from_form(p, k, &box_sizes, |v| s.show(v))?;
+        s.joint = joint;
         Ok(s)
     }
 
@@ -112,32 +126,35 @@ impl Spec {
         if self.inches { format!("{} in", trim(mm / 25.4, 4)) } else { format!("{} mm", trim(mm, 2)) }
     }
 
-    /// The back's notch for the slide: the slide's notch runs from the box's outside face, and the
-    /// back's ends sit a side's thickness in from it. None when the slide has none, or the sides
-    /// already cover it.
-    ///
-    /// TODO(#4): the back's ends move with the corner joint.
+    /// The front's and back's length, and how far the bottom reaches front to back.
+    fn cross_length(&self) -> f64 {
+        self.joint.cross_length(self.width, self.thickness)
+    }
+
+    /// The back's notch for the slide, from the back's end: the slide's runs from the box's
+    /// outside face, and the back's ends are in from it by the joint. None when the slide has
+    /// none, the sides already cover it, or the back is too small for both.
     fn back_notch(&self) -> Option<(f64, f64)> {
         let (from_outside, height) = self.notch?;
-        let n = from_outside - self.thickness;
+        let n = from_outside - self.joint.cross_end_in(self.thickness);
         (n > 0.0 && self.notch_fits(n, height)).then_some((n, height))
     }
 
     /// Both notches fit in the back with some of its bottom edge left between them, and below its
     /// top.
     fn notch_fits(&self, n: f64, height: f64) -> bool {
-        2.0 * n < self.width - 2.0 * self.thickness - 1e-9 && height < self.height - 1e-9
+        2.0 * n < self.cross_length() - 1e-9 && height < self.height - 1e-9
     }
 
     /// What the run says when the back is too small for the slide's notches, which are then left
     /// off.
     pub fn notch_warning(&self) -> Option<String> {
         let (from_outside, height) = self.notch?;
-        let n = from_outside - self.thickness;
+        let n = from_outside - self.joint.cross_end_in(self.thickness);
         (n > 0.0 && !self.notch_fits(n, height)).then(|| {
             format!(
                 "the back ({} long, {} high) is too small for the slide's notches, {} long by {} high at each bottom corner: they are left off",
-                self.show(self.width - 2.0 * self.thickness),
+                self.show(self.cross_length()),
                 self.show(self.height),
                 self.show(n),
                 self.show(height)
@@ -145,18 +162,73 @@ impl Spec {
         })
     }
 
-    /// The parts, with plain butt corners for now (the joints come in #4): the sides the box's
-    /// full depth, the front and back between them, the bottom between all four.
+    /// The parts' sizes: the sides the box's full depth, the front and back as the joint makes
+    /// them, the bottom between all four (inside the front's and back's setback).
     fn sizes(&self) -> [(&'static str, f64, f64, f64); 5] {
-        let between = self.width - 2.0 * self.thickness;
         let t = self.thickness;
+        let cross = self.cross_length();
+        let between = self.width - 2.0 * t;
         [
             ("Left side", self.depth, self.height, t),
             ("Right side", self.depth, self.height, t),
-            ("Front", between, self.height, t),
-            ("Back", between, self.height, t),
-            ("Bottom", between, self.depth - 2.0 * t, self.bottom_thickness),
+            ("Front", cross, self.height, t),
+            ("Back", cross, self.height, t),
+            ("Bottom", between, self.depth - 2.0 * (t + self.joint.setback()), self.bottom_thickness),
         ]
+    }
+
+    /// Each part's two ends, as bands up its height.
+    fn ends(&self, name: &str) -> Vec<Band> {
+        let (h, t) = (self.height, self.thickness);
+        match name {
+            "Left side" | "Right side" => self.joint.side_end(h, t),
+            "Front" => self.joint.cross_end(h, t),
+            "Back" => match self.back_notch() {
+                Some((n, nh)) => notched(&self.joint.cross_end(h, t), n, nh),
+                None => self.joint.cross_end(h, t),
+            },
+            _ => vec![Band { y0: 0.0, y1: h, inset: 0.0 }],
+        }
+    }
+
+    /// The dogbones' radius and distance from the corner: None without corner relief.
+    fn relief_sizes(&self) -> Option<(f64, f64)> {
+        self.relief.then(|| dogbone(self.bit / 2.0))
+    }
+
+    /// How far a pocket's open end runs past the part's edge, relief or not: a round bit kept
+    /// inside a pocket flush with the edge would leave wood in its corners there.
+    pub fn run_past(&self) -> f64 {
+        self.bit / 2.0 + RUN_PAST
+    }
+
+    /// What the run says when the dados' run-out reaches across the gap into the next part or
+    /// past the material's edge: said, never changed.
+    pub fn gap_warning(&self) -> Option<String> {
+        let past = self.run_past();
+        (matches!(self.joint, Joint::Dado { .. }) && self.gap < past + 1e-9).then(|| {
+            format!(
+                "the dados run {} past the sides' edges, but the gap between the parts is {}: they cut into the next part or past the material's edge. Make the gap more than {}",
+                self.show(past),
+                self.show(self.gap),
+                self.show(past)
+            )
+        })
+    }
+
+    /// What the run says when a box joint's bottom finger is lower than the slide's notch: the
+    /// back's notch then reaches above it, leaving an open square at each back corner.
+    pub fn finger_notch_warning(&self) -> Option<String> {
+        let Joint::Box { count } = self.joint else { return None };
+        let (_, height) = self.back_notch()?;
+        let finger = self.height / count as f64;
+        (height > finger + 1e-9).then(|| {
+            format!(
+                "the slide's notch ({} high) is taller than the box joint's bottom finger ({}): each back corner is left with an open square above the finger. Use fewer fingers",
+                self.show(height),
+                self.show(finger)
+            )
+        })
     }
 }
 
@@ -165,53 +237,110 @@ fn trim(v: f64, places: usize) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-/// One part, laid flat: its name, its corner on the material and its size along X and Y. Its
-/// length, the grain's way, runs along X.
+/// One part, laid flat: its name, its corner on the material and its size along X and Y, and its
+/// outline. Its length, the grain's way, runs along X; its bottom edge (in the box) is along its
+/// corner.
 pub struct Part {
     pub name: &'static str,
-    pub at: [f64; 2],
+    pub at: P,
     pub length: f64,
     pub width: f64,
     /// Its thickness.
     pub thick: f64,
-    /// A notch at each end of its bottom edge (the edge along X at its corner): its length from
-    /// the end and its height. The back's, for undermount slides.
+    /// The slide's notch at each end of its bottom edge, from the end: its length and height.
     pub notch: Option<(f64, f64)>,
+    /// Its outline, closed, with its joints and any dogbones.
+    pub outline: Vec<P>,
 }
 
-impl Part {
-    /// The part's outline, counter-clockwise, with its notches.
-    pub fn outline(&self) -> Vec<[f64; 2]> {
-        let [x, y] = self.at;
-        let (l, w) = (self.length, self.width);
-        match self.notch {
-            Some((n, h)) => {
-                vec![[x + n, y], [x + l - n, y], [x + l - n, y + h], [x + l, y + h], [x + l, y + w], [x, y + w], [x, y + h], [x + n, y + h]]
-            }
-            None => vec![[x, y], [x + l, y], [x + l, y + w], [x, y + w]],
-        }
+/// What a run draws: the parts, the pockets the joints take (the sides' dados), and how many
+/// inside corners were too tight for a dogbone.
+pub struct Plan {
+    pub parts: Vec<Part>,
+    pub dados: Vec<Vec<P>>,
+    pub unrelieved: usize,
+}
+
+/// A part's outline at `at`, `l` long, from its ends' bands: the left end up, the right end down.
+fn outline(at: P, l: f64, ends: &[Band]) -> Vec<P> {
+    let [x, y] = at;
+    let mut pts = Vec::new();
+    for b in ends {
+        pts.push([x + b.inset, y + b.y0]);
+        pts.push([x + b.inset, y + b.y1]);
     }
+    for b in ends.iter().rev() {
+        pts.push([x + l - b.inset, y + b.y1]);
+        pts.push([x + l - b.inset, y + b.y0]);
+    }
+    polygon(&pts)
 }
 
 /// The parts laid out in rows from `corner`, a gap in from it: the two sides, then the front and
-/// back above them, then the bottom, each a gap from the next.
-pub fn parts(s: &Spec, corner: [f64; 2]) -> Vec<Part> {
+/// back above them, then the bottom, each a gap from the next; with their outlines and the sides'
+/// dados.
+pub fn plan(s: &Spec, corner: P) -> Plan {
     let rows: [&[usize]; 3] = [&[0, 1], &[2, 3], &[4]];
     let sizes = s.sizes();
-    let mut out = Vec::new();
+    let relief = s.relief_sizes();
+    let mut unrelieved = 0;
+    let mut parts = Vec::new();
     let mut y = corner[1] + s.gap;
     for row in rows {
         let mut x = corner[0] + s.gap;
         let mut tallest: f64 = 0.0;
         for &i in row {
             let (name, length, width, thick) = sizes[i];
-            out.push(Part { name, at: [x, y], length, width, thick, notch: (name == "Back").then(|| s.back_notch()).flatten() });
+            let mut shape = outline([x, y], length, &s.ends(name));
+            if let Some((r, at)) = relief {
+                let marks = inside_corners(&shape);
+                if marks.contains(&true) {
+                    let (relieved, left) = relieve(&shape, &marks, r, at);
+                    shape = relieved;
+                    unrelieved += left;
+                }
+            }
+            let notch = (name == "Back").then(|| s.back_notch()).flatten();
+            parts.push(Part { name, at: [x, y], length, width, thick, notch, outline: shape });
             x += length + s.gap;
             tallest = tallest.max(width);
         }
         y += tallest + s.gap;
     }
-    out
+    let mut dados = Vec::new();
+    if let Joint::Dado { setback, stop, .. } = s.joint {
+        let past = s.run_past();
+        for side in parts.iter().filter(|p| p.name.ends_with(" side")) {
+            let [x, y] = side.at;
+            let top = match stop {
+                Some(stop) => y + s.height - stop,
+                None => y + s.height + past,
+            };
+            for x0 in [x + setback, x + side.length - setback - s.thickness] {
+                let pts = vec![[x0, y - past], [x0 + s.thickness, y - past], [x0 + s.thickness, top], [x0, top]];
+                match (relief, stop) {
+                    (Some((r, at)), Some(_)) => {
+                        let (relieved, left) = relieve(&pts, &[false, false, true, true], r, at);
+                        unrelieved += left;
+                        dados.push(relieved);
+                    }
+                    _ => dados.push(pts),
+                }
+            }
+        }
+    }
+    Plan { parts, dados, unrelieved }
+}
+
+/// What the run says of inside corners too tight for a dogbone.
+pub fn relief_warning(plan: &Plan) -> Option<String> {
+    (plan.unrelieved > 0).then(|| {
+        format!(
+            "{} too tight for a dogbone the joint bit's size: pare {} square by hand",
+            if plan.unrelieved == 1 { "1 inside corner is".to_string() } else { format!("{} inside corners are", plan.unrelieved) },
+            if plan.unrelieved == 1 { "it" } else { "them" }
+        )
+    })
 }
 
 /// The material the parts need, from the corner they are laid out from: their extent and a gap
@@ -258,8 +387,8 @@ mod tests {
 
     #[test]
     fn the_parts_of_a_box_in_inches() {
-        let s = Spec::from_form(&json!({})).unwrap();
-        let p = parts(&s, [0.0, 0.0]);
+        let s = Spec::from_form(&json!({"joint": "butt"})).unwrap();
+        let p = plan(&s, [0.0, 0.0]).parts;
         let names: Vec<_> = p.iter().map(|p| p.name).collect();
         assert_eq!(names, ["Left side", "Right side", "Front", "Back", "Bottom"]);
         assert!(near(p[0].length, 533.4) && near(p[0].width, 152.4));
@@ -276,8 +405,8 @@ mod tests {
 
     #[test]
     fn the_material_holds_the_layout_with_a_gap_round_it() {
-        let s = Spec::from_form(&json!({})).unwrap();
-        let p = parts(&s, [100.0, 50.0]);
+        let s = Spec::from_form(&json!({"joint": "butt"})).unwrap();
+        let p = plan(&s, [100.0, 50.0]).parts;
         let (w, h) = material_size(&s, &p, [100.0, 50.0]);
         // Two sides and three gaps across; three rows and four gaps up.
         assert!(near(w, 2.0 * 533.4 + 3.0 * 12.7), "{w}");
@@ -291,7 +420,7 @@ mod tests {
         assert!(near(s.width, 16.0 * 25.4) && near(s.height, 6.0 * 25.4) && near(s.depth, 21.0 * 25.4));
         assert!(s.opening.is_some());
         // The clearances are ignored when sized by the box.
-        let b = Spec::from_form(&json!({"width": "17", "side_clearance": "1"})).unwrap();
+        let b = Spec::from_form(&json!({"joint": "butt", "width": "17", "side_clearance": "1"})).unwrap();
         assert!(near(b.width, 17.0 * 25.4) && b.opening.is_none());
     }
 
@@ -308,16 +437,20 @@ mod tests {
 
     #[test]
     fn an_opening_too_small_for_its_clearances_is_refused() {
-        let e = Spec::from_form(&json!({"size_by": "opening", "height": "1", "top_clearance": "1/2", "bottom_clearance": "1/2"})).err().unwrap();
+        let e = Spec::from_form(&json!({"joint": "butt", "size_by": "opening", "height": "1", "top_clearance": "1/2", "bottom_clearance": "1/2"}))
+            .err()
+            .unwrap();
         assert!(format!("{e:?}").contains("no room for the box"), "{e:?}");
-        assert!(Spec::from_form(&json!({"size_by": "opening", "side_clearance": "-1"})).is_err());
+        assert!(Spec::from_form(&json!({"joint": "butt", "size_by": "opening", "side_clearance": "-1"})).is_err());
     }
 
     #[test]
     fn the_cut_list_counts_the_sides_once() {
-        let s = Spec::from_form(&json!({"units": "mm", "width": "400", "height": "120", "depth": "500", "thickness": "15", "bottom_thickness": "6"}))
-            .unwrap();
-        let list = cut_list(&s, &parts(&s, [0.0, 0.0]));
+        let s = Spec::from_form(
+            &json!({"joint": "butt", "units": "mm", "width": "400", "height": "120", "depth": "500", "thickness": "15", "bottom_thickness": "6"}),
+        )
+        .unwrap();
+        let list = cut_list(&s, &plan(&s, [0.0, 0.0]).parts);
         assert_eq!(
             Value::Array(list),
             json!([
@@ -336,7 +469,7 @@ mod tests {
         for size_by in ["box", "opening"] {
             let mut g = given.clone();
             g["size_by"] = json!(size_by);
-            let (a, b) = (Spec::from_form(&json!({"size_by": size_by})).unwrap(), Spec::from_form(&g).unwrap());
+            let (a, b) = (Spec::from_form(&json!({"joint": "butt", "size_by": size_by})).unwrap(), Spec::from_form(&g).unwrap());
             for (x, y) in [
                 (a.width, b.width),
                 (a.height, b.height),
@@ -353,21 +486,21 @@ mod tests {
 
     #[test]
     fn sizes_in_mm_and_their_own_units() {
-        let s = Spec::from_form(&json!({"units": "mm", "width": "400", "thickness": "1/2 in"})).unwrap();
+        let s = Spec::from_form(&json!({"joint": "butt", "units": "mm", "width": "400", "thickness": "1/2 in"})).unwrap();
         assert!(near(s.width, 400.0) && near(s.thickness, 12.7));
         assert_eq!(s.show(12.7), "12.7 mm");
     }
 
     #[test]
     fn a_box_no_wider_than_its_sides_is_refused() {
-        let e = Spec::from_form(&json!({"width": "1"})).err().unwrap();
+        let e = Spec::from_form(&json!({"joint": "butt", "width": "1"})).err().unwrap();
         assert!(format!("{e:?}").contains("two sides"), "{e:?}");
-        let e = Spec::from_form(&json!({"depth": "1"})).err().unwrap();
+        let e = Spec::from_form(&json!({"joint": "butt", "depth": "1"})).err().unwrap();
         assert!(format!("{e:?}").contains("front and back"), "{e:?}");
-        assert!(Spec::from_form(&json!({"height": "0"})).is_err());
-        assert!(Spec::from_form(&json!({"gap": "-1"})).is_err());
-        assert!(Spec::from_form(&json!({"units": "furlongs"})).is_err());
-        assert!(Spec::from_form(&json!({"size_by": "guess"})).is_err());
+        assert!(Spec::from_form(&json!({"joint": "butt", "height": "0"})).is_err());
+        assert!(Spec::from_form(&json!({"joint": "butt", "gap": "-1"})).is_err());
+        assert!(Spec::from_form(&json!({"joint": "butt", "units": "furlongs"})).is_err());
+        assert!(Spec::from_form(&json!({"joint": "butt", "size_by": "guess"})).is_err());
     }
 }
 
@@ -377,30 +510,30 @@ mod notch_tests {
 
     #[test]
     fn an_undermount_slide_notches_the_backs_bottom_corners() {
-        let s = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "400", "height": "120", "depth": "457", "thickness": "15"}))
+        let s = Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "height": "120", "depth": "457", "thickness": "15", "corner_relief": false}))
             .unwrap();
-        let p = parts(&s, [0.0, 0.0]);
+        let p = plan(&s, [0.0, 0.0]).parts;
         let back = &p[3];
         assert_eq!(back.name, "Back");
         // 35 from the box's outside face; the back's end is 15 in from it.
         assert_eq!(back.notch, Some((20.0, 13.0)));
         let [x, y] = back.at;
-        let o = back.outline();
+        let o = &back.outline;
         assert_eq!(o.len(), 8);
-        assert_eq!(o[0], [x + 20.0, y]);
-        assert_eq!(o[2], [x + 370.0 - 20.0, y + 13.0]);
-        assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline().len() == 4));
+        assert!(o.contains(&[x + 20.0, y]) && o.contains(&[x + 20.0, y + 13.0]), "{o:?}");
+        assert!(o.contains(&[x + 370.0 - 20.0, y]) && o.contains(&[x + 370.0 - 20.0, y + 13.0]), "{o:?}");
+        assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline.len() == 4));
         let list = cut_list(&s, &p);
         assert_eq!(list[2]["notes"], "notched 20 mm long by 13 mm high at each bottom corner, for the slides");
         assert_eq!(list[3]["notes"], "fitted 13 mm up from the sides' bottom edge, for the slides");
         // The notch fields, when given, win over the sheet's.
         let typed = Spec::from_form(
-            &json!({"units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15", "notch_length": "40", "notch_height": "14"}),
+            &json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15", "notch_length": "40", "notch_height": "14"}),
         )
         .unwrap();
-        assert_eq!(parts(&typed, [0.0, 0.0])[3].notch, Some((25.0, 14.0)));
-        let plain = Spec::from_form(&json!({"slide": "accuride_3832e"})).unwrap();
-        assert!(parts(&plain, [0.0, 0.0]).iter().all(|p| p.notch.is_none()));
+        assert_eq!(plan(&typed, [0.0, 0.0]).parts[3].notch, Some((25.0, 14.0)));
+        let plain = Spec::from_form(&json!({"joint": "butt", "slide": "accuride_3832e"})).unwrap();
+        assert!(plan(&plain, [0.0, 0.0]).parts.iter().all(|p| p.notch.is_none()));
     }
 }
 
@@ -411,13 +544,164 @@ mod notch_guard_tests {
     #[test]
     fn a_back_too_small_for_the_notches_goes_without_them_and_says_so() {
         // 60 wide with 15 mm sides: a 30 mm back, less than the two 20 mm notches.
-        let narrow = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "60", "height": "100", "thickness": "15"})).unwrap();
-        assert!(parts(&narrow, [0.0, 0.0])[3].notch.is_none());
+        let narrow =
+            Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "60", "height": "100", "thickness": "15"}))
+                .unwrap();
+        assert!(plan(&narrow, [0.0, 0.0]).parts[3].notch.is_none());
         assert!(narrow.notch_warning().unwrap().contains("too small for the slide's notches"));
         // As low as the notch is high.
-        let low = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15"})).unwrap();
-        assert!(parts(&low, [0.0, 0.0])[3].notch.is_none() && low.notch_warning().is_some());
-        let fine = Spec::from_form(&json!({"units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15"})).unwrap();
+        let low = Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15"}))
+            .unwrap();
+        assert!(plan(&low, [0.0, 0.0]).parts[3].notch.is_none() && low.notch_warning().is_some());
+        let fine = Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "thickness": "15"})).unwrap();
         assert!(fine.notch_warning().is_none());
+    }
+}
+
+#[cfg(test)]
+mod joint_tests {
+    use super::*;
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    fn bbox(pts: &[P]) -> (P, P) {
+        let lo = [pts.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)];
+        let hi = [pts.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)];
+        (lo, hi)
+    }
+
+    fn mm(form: Value) -> Spec {
+        let mut f = json!({"units": "mm", "width": "400", "height": "100", "depth": "450", "thickness": "12", "joint_bit": "6"});
+        for (k, v) in form.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        Spec::from_form(&f).unwrap()
+    }
+
+    #[test]
+    fn through_dados_cross_the_sides_and_the_front_reaches_into_them() {
+        let s = mm(json!({"joint": "dado", "dado_depth": "5", "dado_setback": "8"}));
+        let p = plan(&s, [0.0, 0.0]);
+        let front = &p.parts[2];
+        assert!(near(front.length, 400.0 - 24.0 + 10.0), "{}", front.length);
+        assert!(near(p.parts[4].width, 450.0 - 2.0 * (12.0 + 8.0)), "the bottom sits between the front and back");
+        assert!(p.parts.iter().all(|p| p.outline.len() == 4), "no inside corners on any part");
+        assert_eq!(p.dados.len(), 4, "two on each side");
+        let side = &p.parts[0];
+        let (lo, hi) = bbox(&p.dados[0]);
+        // A through dado, the front's thickness wide, runs out past both edges by the bit's radius and a bit.
+        assert!(near(lo[0], side.at[0] + 8.0) && near(hi[0], side.at[0] + 20.0));
+        assert!(near(lo[1], side.at[1] - 3.25) && near(hi[1], side.at[1] + 100.0 + 3.25));
+        let (lo, _) = bbox(&p.dados[1]);
+        assert!(near(lo[0], side.at[0] + 450.0 - 8.0 - 12.0));
+        assert_eq!(p.unrelieved, 0);
+        assert!(s.joint.describe(|v| s.show(v)).contains("through"));
+    }
+
+    #[test]
+    fn stopped_dados_end_in_dogbones_and_the_front_is_cut_back_over_them() {
+        let s = mm(json!({"joint": "dado", "dado_depth": "5", "dado_blind": true, "blind_stop": "15"}));
+        let p = plan(&s, [0.0, 0.0]);
+        let side = &p.parts[0];
+        let (lo, hi) = bbox(&p.dados[0]);
+        assert!(near(lo[1], side.at[1] - 3.25), "open at the bottom");
+        // Stopped 15 short of the top; each dogbone's circle bulges a little past the dado's end.
+        assert!(hi[1] > side.at[1] + 85.0 && hi[1] < side.at[1] + 86.5, "{}", hi[1]);
+        assert!(p.dados[0].len() > 4);
+        let front = &p.parts[2];
+        let (flo, fhi) = bbox(&front.outline);
+        assert!(near(fhi[0] - flo[0], front.length) && near(fhi[1] - flo[1], 100.0));
+        // The shoulder: at the top the front is 5 shorter at each end, its inside corners relieved.
+        assert!(front.outline.contains(&[front.at[0] + 5.0, front.at[1] + 100.0]), "{:?}", front.outline);
+        assert!(front.outline.len() > 8);
+        let mut plain = s;
+        plain.relief = false;
+        let q = plan(&plain, [0.0, 0.0]);
+        assert_eq!(q.parts[2].outline.len(), 8);
+        assert_eq!(q.dados[0].len(), 4);
+    }
+
+    #[test]
+    fn box_joint_fingers_interlock_at_each_corner() {
+        let s = mm(json!({"joint": "box", "fingers": "5", "corner_relief": false}));
+        let p = plan(&s, [0.0, 0.0]);
+        let (side, front) = (&p.parts[0], &p.parts[2]);
+        assert!(near(front.length, 400.0), "the front runs to the corner");
+        assert!(p.dados.is_empty());
+        // Five fingers at each end: the side keeps three, so two notches an end: 4 + 2 x 2 x 4 corners.
+        assert_eq!(side.outline.len(), 4 + 16);
+        // The front's ends: its bottom and top fingers set in, so 2 + 2 x 2 x ... corners.
+        let at = |part: &Part, x: f64, y: f64| part.outline.contains(&[part.at[0] + x, part.at[1] + y]);
+        assert!(at(side, 0.0, 0.0) && at(side, 12.0, 20.0) && at(side, 12.0, 40.0), "{:?}", side.outline);
+        assert!(at(front, 12.0, 0.0) && at(front, 0.0, 20.0) && at(front, 12.0, 100.0), "{:?}", front.outline);
+        let relieved = plan(&mm(json!({"joint": "box", "fingers": "5"})), [0.0, 0.0]);
+        assert!(relieved.parts[0].outline.len() > side.outline.len(), "the finger roots get dogbones");
+        assert_eq!(relieved.unrelieved, 0);
+    }
+
+    #[test]
+    fn the_slides_notch_follows_the_joint() {
+        let blum = json!({"slide": "blum_563h", "thickness": "15", "corner_relief": false});
+        let mut dado = blum.clone();
+        dado["joint"] = json!("dado");
+        dado["dado_depth"] = json!("6");
+        // 35 from the outside face; the back's end is 15 - 6 in from it.
+        assert_eq!(plan(&mm(dado), [0.0, 0.0]).parts[3].notch, Some((26.0, 13.0)));
+        let mut fingers = blum;
+        fingers["joint"] = json!("box");
+        let p = plan(&mm(fingers), [0.0, 0.0]);
+        assert_eq!(p.parts[3].notch, Some((35.0, 13.0)), "the back runs to the corner");
+        let back = &p.parts[3];
+        assert!(back.outline.contains(&[back.at[0] + 35.0, back.at[1]]), "{:?}", back.outline);
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    fn mm(extra: Value) -> Spec {
+        let mut f = json!({"units": "mm", "width": "400", "height": "100", "depth": "450", "thickness": "12", "joint_bit": "6"});
+        for (k, v) in extra.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        Spec::from_form(&f).unwrap()
+    }
+
+    #[test]
+    fn dados_run_past_the_edges_without_relief_too() {
+        let s = mm(json!({"joint": "dado", "corner_relief": false}));
+        let p = plan(&s, [0.0, 0.0]);
+        let side = &p.parts[0];
+        let ys: Vec<f64> = p.dados[0].iter().map(|q| q[1]).collect();
+        let (lo, hi) = (ys.iter().copied().fold(f64::INFINITY, f64::min), ys.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        assert!((lo - (side.at[1] - 3.25)).abs() < 1e-9 && (hi - (side.at[1] + 103.25)).abs() < 1e-9, "{lo} {hi}");
+        assert_eq!(p.dados[0].len(), 4, "no dogbones");
+    }
+
+    #[test]
+    fn a_gap_narrower_than_the_dados_run_out_is_said() {
+        assert!(mm(json!({"joint": "dado", "gap": "3"})).gap_warning().unwrap().contains("Make the gap more than 3.25 mm"));
+        assert!(mm(json!({"joint": "dado", "gap": "4"})).gap_warning().is_none());
+        assert!(mm(json!({"joint": "box", "gap": "0"})).gap_warning().is_none(), "no pockets run past with fingers");
+    }
+
+    #[test]
+    fn a_notch_above_the_bottom_finger_is_said() {
+        // 100 high in 9 fingers: 11.1 each, under Blum's 13 mm notch.
+        let s = mm(json!({"joint": "box", "fingers": "9", "corner_relief": false, "slide": "blum_563h", "thickness": "13"}));
+        assert!(s.finger_notch_warning().unwrap().contains("open square"));
+        assert!(mm(json!({"joint": "box", "fingers": "5", "slide": "blum_563h", "thickness": "13"})).finger_notch_warning().is_none());
+    }
+
+    #[test]
+    fn the_relief_warning_counts_its_corners() {
+        let mut p = plan(&mm(json!({})), [0.0, 0.0]);
+        p.unrelieved = 1;
+        assert!(relief_warning(&p).unwrap().starts_with("1 inside corner is too tight"));
+        p.unrelieved = 3;
+        assert!(relief_warning(&p).unwrap().starts_with("3 inside corners are too tight"));
     }
 }
