@@ -16,7 +16,12 @@ def length(key, section, title, default, desc, **kw):
 def choice(key, section, title, default, opts, desc, **kw):
     f(key, section, title, desc, type="string", default=default, oneOf=[{"const": c, "title": t} for c, t in opts], **kw)
 OPENING = {"x-solidcraft-visible-when": {"field": "size_by", "eq": "opening"}}
+STARTERS = [("kitchen_in", "Kitchen base drawer: 1/2 in sides, 1/4 in bottom, Blum 563H, dados (inches)"),
+            ("kitchen_mm", "Kitchen base drawer: 15 mm sides, 6 mm bottom, Blum 563H, dados (mm)"),
+            ("shop_in", "Shop drawer: 3/4 in sides, 1/4 in bottom, Accuride 3832E, box joints (inches)"),
+            ("shop_mm", "Shop drawer: 18 mm sides, 6 mm bottom, Accuride 3832E, box joints (mm)")]
 S = "Drawer"
+choice("starter", S, "Starter", "custom", [("custom", "Custom: the sizes below")] + STARTERS, "A common drawer to start from: it fills in the units, the opening's size, the parts' thickness, the slide and the joint, and holds them while it is picked. Pick Custom to change them from there")
 choice("units", S, "Units", "in", [("in", "Inches"), ("mm", "Millimetres")], "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins")
 choice("size_by", S, "Size by", "box", [("box", "The box"), ("opening", "The opening")], "The box: the sizes below are the drawer box's outside. The opening: they are the cabinet opening's, and the box is the opening less the clearances below")
 choice("slide", S, "Slides", "none", [("none", "None: clearances as entered"), ("blum_563h", "Blum TANDEM plus BLUMOTION 563H (undermount)"), ("accuride_3832e", "Accuride 3832E (side-mount)")], "The slides the drawer runs on. A slide fills in the clearances below from its maker's spec sheet (numbers you typed stay), notches the back for undermount runners, and the reply says where the box breaks the maker's rules. Nothing you entered is changed")
@@ -32,6 +37,7 @@ length("notch_length", S, "Back notch length", "35 mm", "Undermount slides: the 
 length("notch_height", S, "Back notch height", "13 mm", "Undermount slides: the notch's height, up from the back's bottom edge", **NOTCHED)
 length("thickness", S, "Side thickness", "1/2 in", "The thickness of the sides, front and back: the material the job is cut from")
 length("bottom_thickness", S, "Bottom thickness", "1/4 in", "The bottom's thickness")
+f("apply_suggestions", S, "Apply suggested sizes", "Where the slide's sheet, the bottom's groove or the bit asks for another size (a Blum drawer length, the slide's clearances, the groove's height or depth, the gap), the reply lists each with its reason. On: the run uses those sizes instead, and the reply names each it changed. Off (the default): the sizes entered are used as they are", type="boolean", default=False)
 S = "Corners"
 choice("joint", S, "Joint", "dado", [("dado", "Dado"), ("box", "Box joint"), ("butt", "Butt")], "How the front and back meet the sides. Dado: they sit in dados across the sides. Box joint: interlocking fingers up each corner. Butt: between the sides, for screws or glue")
 DADO = {"field": "joint", "eq": "dado"}

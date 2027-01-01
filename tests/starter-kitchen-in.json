@@ -1,0 +1,19 @@
+{
+  "entry": "drawer-box",
+  "description": "The Kitchen base drawer: 1/2 in sides, 1/4 in bottom, Blum 563H, dados (inches) starter: it runs cleanly, with nothing to suggest, toolpaths and the model made",
+  "params": {
+    "starter": "kitchen_in"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "starter": "Kitchen base drawer: 1/2 in sides, 1/4 in bottom, Blum 563H, dados (inches)",
+        "suggestions": [],
+        "applied": [],
+        "warnings": [],
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

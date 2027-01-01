@@ -1,0 +1,19 @@
+{
+  "entry": "drawer-box",
+  "description": "The Shop drawer: 18 mm sides, 6 mm bottom, Accuride 3832E, box joints (mm) starter: it runs cleanly, with nothing to suggest, toolpaths and the model made",
+  "params": {
+    "starter": "shop_mm"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "starter": "Shop drawer: 18 mm sides, 6 mm bottom, Accuride 3832E, box joints (mm)",
+        "suggestions": [],
+        "applied": [],
+        "warnings": [],
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "entry": "drawer-box",
+  "description": "The Kitchen base drawer: 15 mm sides, 6 mm bottom, Blum 563H, dados (mm) starter: it runs cleanly, with nothing to suggest, toolpaths and the model made",
+  "params": {
+    "starter": "kitchen_mm"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "starter": "Kitchen base drawer: 15 mm sides, 6 mm bottom, Blum 563H, dados (mm)",
+        "suggestions": [],
+        "applied": [],
+        "warnings": [],
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

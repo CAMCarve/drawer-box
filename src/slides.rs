@@ -10,6 +10,7 @@
 
 use crate::drawer::Spec;
 use crate::form;
+use crate::suggest::Suggestion;
 use serde_json::{Map, Value, json};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -123,6 +124,79 @@ impl Slide {
 
     /// What the box breaks of the slide's rules, each said with the maker's number; and the slide
     /// the box takes, as the reply names it. Nothing is changed.
+    /// The sizes the slide's sheet asks for where the box breaks its rules, each with the field that
+    /// sets it: the box's depth (or with the opening, the back clearance) to a length the slide
+    /// comes in, and with the opening, the side and top clearances its sheet gives.
+    pub fn suggestions(self, s: &Spec) -> Vec<Suggestion> {
+        let u = |v: f64| s.show(v);
+        let name = self.name();
+        let mut out = Vec::new();
+        match self {
+            Slide::None => {}
+            Slide::Blum563H => {
+                if !BLUM_LENGTHS.iter().any(|(l, _, _, _)| (s.depth - l).abs() <= SAME) {
+                    match s.opening {
+                        // The longest drawer the opening takes, with the back clearance that leaves.
+                        Some([_, _, od]) => {
+                            if let Some((l, _, part, _)) = blum_fit(od) {
+                                out.push(Suggestion::new(
+                                    "back_clearance",
+                                    s.clearances[3],
+                                    od - l,
+                                    format!("{name}'s {part} runner takes a {} drawer; the opening's depth less this leaves one", u(l)),
+                                ));
+                            }
+                        }
+                        None => {
+                            let l = BLUM_LENGTHS.iter().rev().find(|(l, _, _, _)| *l <= s.depth + SAME).unwrap_or(&BLUM_LENGTHS[0]).0;
+                            out.push(Suggestion::new(
+                                "depth",
+                                s.depth,
+                                l,
+                                format!("{name} comes for drawers 229 to 533 mm (9 to 21 in) long: the nearest at most this deep"),
+                            ));
+                        }
+                    }
+                }
+                if let Some([ow, oh, _]) = s.opening {
+                    let inside = s.width - 2.0 * s.thickness;
+                    if (inside - (ow - BLUM_INSIDE)).abs() > SAME {
+                        out.push(Suggestion::new(
+                            "side_clearance",
+                            s.clearances[0],
+                            BLUM_INSIDE / 2.0 - s.thickness,
+                            format!("{name} needs the inside width to be the opening's less 42 mm (1 21/32 in)"),
+                        ));
+                    }
+                    if s.height > oh - BLUM_HEIGHT + 1e-9 {
+                        let top = BLUM_HEIGHT - s.clearances[2];
+                        out.push(Suggestion::new(
+                            "top_clearance",
+                            s.clearances[1],
+                            top,
+                            format!("{name} takes a box at most the opening's height less 21 mm (13/16 in)"),
+                        ));
+                    }
+                }
+            }
+            Slide::Accuride3832E => {
+                if let Some([ow, _, _]) = s.opening {
+                    let each = (ow - s.width) / 2.0;
+                    let (least, most) = ACCURIDE_SIDE;
+                    if each < least - 1e-9 || each > most + 1e-9 {
+                        out.push(Suggestion::new(
+                            "side_clearance",
+                            s.clearances[0],
+                            least,
+                            format!("{name} needs 1/2 in (12.7 mm), up to 1/32 in more, each side of the box"),
+                        ));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn check(self, s: &Spec) -> (Vec<String>, Option<String>) {
         let u = |v: f64| s.show(v);
         let name = self.name();
@@ -227,7 +301,7 @@ pub fn hook_defaults(values: &Value, out: &mut Map<String, Value>) {
 
 /// Blum 563H: the longest drawer length, its least cabinet depth and part, for an opening `depth`
 /// deep.
-fn blum_fit(depth: f64) -> Option<(f64, f64, &'static str, u32)> {
+pub fn blum_fit(depth: f64) -> Option<(f64, f64, &'static str, u32)> {
     BLUM_LENGTHS.iter().rev().find(|(_, need, _, _)| *need <= depth + 1e-9).copied()
 }
 

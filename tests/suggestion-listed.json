@@ -1,0 +1,34 @@
+{
+  "entry": "drawer-box",
+  "description": "A Blum box 500 mm deep, no length Blum makes: the reply suggests 457 mm, with its reason, and the box stays 500 mm deep",
+  "params": {
+    "units": "mm",
+    "joint": "butt",
+    "slide": "blum_563h",
+    "width": "400",
+    "height": "150",
+    "depth": "500",
+    "thickness": "15",
+    "bottom_thickness": "15"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "box": {
+          "width": "400 mm",
+          "height": "150 mm",
+          "depth": "500 mm"
+        },
+        "suggestions": [
+          {
+            "field": "depth",
+            "now": "500 mm",
+            "suggested": "457 mm",
+            "reason": "Blum TANDEM plus BLUMOTION 563H comes for drawers 229 to 533 mm (9 to 21 in) long: the nearest at most this deep"
+          }
+        ],
+        "applied": []
+      }
+    }
+  }
+}

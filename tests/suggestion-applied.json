@@ -1,0 +1,38 @@
+{
+  "entry": "drawer-box",
+  "description": "The same with Apply suggested sizes on: the box is made 457 mm deep, and the reply names the change",
+  "params": {
+    "units": "mm",
+    "joint": "butt",
+    "slide": "blum_563h",
+    "width": "400",
+    "height": "150",
+    "depth": "500",
+    "thickness": "15",
+    "bottom_thickness": "15",
+    "apply_suggestions": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "box": {
+          "width": "400 mm",
+          "height": "150 mm",
+          "depth": "457 mm"
+        },
+        "suggestions": [
+          {
+            "field": "depth",
+            "now": "500 mm",
+            "suggested": "457 mm",
+            "reason": "Blum TANDEM plus BLUMOTION 563H comes for drawers 229 to 533 mm (9 to 21 in) long: the nearest at most this deep"
+          }
+        ],
+        "applied": [
+          "depth changed from 500 mm to 457 mm: Blum TANDEM plus BLUMOTION 563H comes for drawers 229 to 533 mm (9 to 21 in) long: the nearest at most this deep"
+        ],
+        "warnings": []
+      }
+    }
+  }
+}
