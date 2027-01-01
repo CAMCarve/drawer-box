@@ -40,6 +40,19 @@ and the reply warns when one is too deep to, or when the grooves'
 and dados' run-out is wider than the gap between parts. A bottom of another thickness than the sides is
 drawn in `DB_Bottom`, below the job's material, to be cut from its own sheet.
 
+## Front
+
+- **Box front, for a false front** (the default): the false front is screwed on later from inside,
+  through clearance holes drilled in the box front. Their count a row, rows (one centred, or two),
+  diameter and inset from the ends and edges are fields.
+- **Integral:** the box's front is the drawer's show face. No screw holes.
+
+**Pull:** none, a knob (one hole), a handle (two holes at a set spacing), or a finger-pull cutout
+down from the middle of the top edge. Holes are centred along the front, and centred up its face
+above the bottom's groove or a set distance below the top. The holes are drawn in `DB_Holes`, and
+the reply lists them from the front's bottom-left corner. Holes that would fall in a joint, the
+groove, a cutout or each other are refused with the reason.
+
 ## Slides
 
 The **Slides** field fills in the clearances from the slide maker's published spec sheet. Numbers

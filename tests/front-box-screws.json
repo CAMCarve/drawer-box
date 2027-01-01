@@ -1,0 +1,59 @@
+{
+  "entry": "drawer-box",
+  "description": "A box front 370 x 150 mm for a false front, two rows of three 4 mm screw holes 30 mm in from its ends, top and bottom",
+  "params": {
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "450",
+    "thickness": "15",
+    "joint": "butt",
+    "bottom_fit": "groove",
+    "groove_height": "10",
+    "bottom_thickness": "6",
+    "screw_count": "3",
+    "screw_rows": "2",
+    "screw_diameter": "4",
+    "screw_inset": "30"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "front": "a box front for a false front, screwed on through 6 holes 4 mm across",
+        "front_holes": [
+          {
+            "along": "30 mm",
+            "up": "30 mm",
+            "diameter": "4 mm"
+          },
+          {
+            "along": "185 mm",
+            "up": "30 mm",
+            "diameter": "4 mm"
+          },
+          {
+            "along": "340 mm",
+            "up": "30 mm",
+            "diameter": "4 mm"
+          },
+          {
+            "along": "30 mm",
+            "up": "120 mm",
+            "diameter": "4 mm"
+          },
+          {
+            "along": "185 mm",
+            "up": "120 mm",
+            "diameter": "4 mm"
+          },
+          {
+            "along": "340 mm",
+            "up": "120 mm",
+            "diameter": "4 mm"
+          }
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

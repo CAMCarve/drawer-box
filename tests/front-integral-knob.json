@@ -1,0 +1,33 @@
+{
+  "entry": "drawer-box",
+  "description": "An integral front with a knob: one 5 mm hole centred along the front and up its face above the bottom's groove (16 mm up), 83 mm up",
+  "params": {
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "450",
+    "thickness": "15",
+    "joint": "butt",
+    "bottom_fit": "groove",
+    "groove_height": "10",
+    "bottom_thickness": "6",
+    "front_style": "integral",
+    "pull": "knob",
+    "pull_diameter": "5"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "front": "an integral front: the box's front is the show face; a knob, its hole 5 mm across",
+        "front_holes": [
+          {
+            "along": "185 mm",
+            "up": "83 mm",
+            "diameter": "5 mm"
+          }
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

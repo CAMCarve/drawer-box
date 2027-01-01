@@ -1,0 +1,52 @@
+{
+  "entry": "drawer-box",
+  "description": "A box front with a 96 mm handle 40 mm below the top and one centred row of two screw holes: the handle's holes first",
+  "params": {
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "450",
+    "thickness": "15",
+    "joint": "butt",
+    "bottom_fit": "groove",
+    "groove_height": "10",
+    "bottom_thickness": "6",
+    "pull": "handle",
+    "pull_spacing": "96",
+    "pull_diameter": "5",
+    "pull_at": "top",
+    "pull_drop": "40",
+    "screw_diameter": "4",
+    "screw_inset": "30"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "front": "a box front for a false front, screwed on through 2 holes 4 mm across; a handle, two holes 5 mm across, 96 mm apart",
+        "front_holes": [
+          {
+            "along": "137 mm",
+            "up": "110 mm",
+            "diameter": "5 mm"
+          },
+          {
+            "along": "233 mm",
+            "up": "110 mm",
+            "diameter": "5 mm"
+          },
+          {
+            "along": "30 mm",
+            "up": "83 mm",
+            "diameter": "4 mm"
+          },
+          {
+            "along": "340 mm",
+            "up": "83 mm",
+            "diameter": "4 mm"
+          }
+        ],
+        "warnings": []
+      }
+    }
+  }
+}

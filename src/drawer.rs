@@ -4,6 +4,7 @@
 
 use crate::bottom::{self, Bottom, Fit};
 use crate::craft::plugin::types::PluginError;
+use crate::front::{self, Front, Hole, Style};
 use crate::geom::{P, RUN_PAST, dogbone, inside_corners, polygon, relieve};
 use crate::joints::{Band, Joint, Sizes, notched};
 use crate::slides::Slide;
@@ -32,6 +33,8 @@ pub struct Spec {
     pub joint: Joint,
     /// How the bottom is held.
     pub bottom: Bottom,
+    /// The front's style and pull.
+    pub front: Front,
     /// The end mill the joints are cut with: the dogbones are sized for it.
     pub bit: f64,
     /// Dogbones in the inside corners a square part seats in.
@@ -74,6 +77,7 @@ impl Spec {
             },
             joint: Joint::Butt,
             bottom: Bottom { fit: Fit::Groove, depth: 0.0, height: 0.0, play: 0.0 },
+            front: Front { style: Style::Integral, pull: front::Pull::None, pull_diameter: 0.0, pull_drop: None, screws: None },
             bit: positive(p, "joint_bit", 6.35, k)?,
             relief: form::flag(p, "corner_relief", true)?,
             gap: at_least_0(p, "gap", 12.7, k)?,
@@ -139,7 +143,25 @@ impl Spec {
                 ));
             }
         }
+        s.front = Front::from_form(p, k, &s.front_on(), |v| s.show(v))?;
         Ok(s)
+    }
+
+    /// The holes through the front, from its bottom-left corner as laid out.
+    pub fn front_holes(&self) -> Vec<Hole> {
+        self.front.holes(&self.front_on())
+    }
+
+    /// Where the front's holes and cutout go: along its length, clear of its ends hidden in the
+    /// sides, and above the bottom's groove.
+    fn front_on(&self) -> front::On {
+        let t = self.thickness;
+        front::On {
+            length: self.cross_length(),
+            height: self.height,
+            hidden: t - self.joint.cross_end_in(t),
+            floor: self.bottom.top(self.bottom_thickness),
+        }
     }
 
     /// A length as the reply says it: in the form's units.
@@ -382,7 +404,29 @@ pub struct Plan {
     pub dados: Vec<Vec<P>>,
     /// The bottom's grooves or rabbets, one a part.
     pub grooves: Vec<Vec<P>>,
+    /// The holes drilled through the front, where they are on the material.
+    pub holes: Vec<Hole>,
     pub unrelieved: usize,
+}
+
+/// A part's outline with a cutout `w` wide and `d` deep down from the middle of its top edge, at
+/// `top` high, centred on `mid`. The cutout's inside corners are left square: a profile cut
+/// outside the part rounds them with the bit, as a finger pull wants.
+fn cut_top(outline: &[P], mid: f64, top: f64, w: f64, d: f64) -> Vec<P> {
+    let (a, b) = (mid - w / 2.0, mid + w / 2.0);
+    let on_top = |p: &P| (p[1] - top).abs() < 1e-9;
+    let n = outline.len();
+    for i in 0..n {
+        let (p, q) = (outline[i], outline[(i + 1) % n]);
+        if on_top(&p) && on_top(&q) && p[0].min(q[0]) < a && p[0].max(q[0]) > b {
+            let (first, second) = if p[0] < q[0] { (a, b) } else { (b, a) };
+            let mut out = outline[..=i].to_vec();
+            out.extend([[first, top], [first, top - d], [second, top - d], [second, top]]);
+            out.extend_from_slice(&outline[i + 1..]);
+            return out;
+        }
+    }
+    outline.to_vec()
 }
 
 /// A part's outline at `at`, `l` long, from its ends' bands: the left end up, the right end down.
@@ -426,6 +470,9 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
                     unrelieved += left;
                 }
             }
+            if let (true, Some((w, d))) = (name == "Front", s.front.cutout()) {
+                shape = cut_top(&shape, x + length / 2.0, y + width, w, d);
+            }
             let notch = (name == "Back").then(|| s.back_notch()).flatten();
             parts.push(Part { name, at: [x, y], length, width, thick, notch, outline: shape, on_job: true });
             x += length + s.gap;
@@ -462,7 +509,12 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
             }
         }
     }
-    Plan { parts, dados, grooves, unrelieved }
+    let holes = parts
+        .iter()
+        .filter(|p| p.name == "Front")
+        .flat_map(|p| s.front_holes().into_iter().map(move |h| Hole { at: [p.at[0] + h.at[0], p.at[1] + h.at[1]], diameter: h.diameter }))
+        .collect();
+    Plan { parts, dados, grooves, holes, unrelieved }
 }
 
 /// The bottom's groove (or rabbet) in each part that holds it, on its inside face: from the
@@ -536,6 +588,9 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
             let mut notes = Vec::new();
             if p.name == "Back" && s.bottom.fit == Fit::SlideIn {
                 notes.push(format!("stands on the bottom, {} up", s.show(s.bottom.top(s.bottom_thickness))));
+            }
+            if p.name == "Front" && s.front.style == Style::Integral {
+                notes.push("the drawer's show face".to_string());
             }
             if let Some((n, h)) = p.notch {
                 notes.push(format!("notched {} long by {} high at each bottom corner, for the slides", s.show(n), s.show(h)));
@@ -734,13 +789,13 @@ mod notch_guard_tests {
     fn a_back_too_small_for_the_notches_goes_without_them_and_says_so() {
         // 60 wide with 15 mm sides: a 30 mm back, less than the two 20 mm notches.
         let narrow =
-            Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "60", "height": "100", "thickness": "15"}))
+            Spec::from_form(&json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "60", "height": "100", "thickness": "15", "front_style": "integral"}))
                 .unwrap();
         assert!(plan(&narrow, [0.0, 0.0]).parts[3].notch.is_none());
         assert!(narrow.notch_warning().unwrap().contains("too small for the slide's notches"));
         // As low as the notch is high.
         let low = Spec::from_form(
-            &json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15", "bottom_fit": "rabbet"}),
+            &json!({"joint": "butt", "units": "mm", "slide": "blum_563h", "width": "400", "height": "13", "thickness": "15", "bottom_fit": "rabbet", "front_style": "integral"}),
         )
         .unwrap();
         assert!(plan(&low, [0.0, 0.0]).parts[3].notch.is_none() && low.notch_warning().is_some());
@@ -1095,5 +1150,50 @@ mod bottom_review_tests {
         assert!(list[3]["notes"].as_str().unwrap().ends_with("fitted 10 mm up from the sides' bottom edge; the slides ask for 13 mm"));
         let b = mm(json!({"slide": "blum_563h", "joint": "box", "bottom_fit": "rabbet"}));
         assert!(b.recess_warning().unwrap().ends_with("Pick In a groove"));
+    }
+}
+
+#[cfg(test)]
+mod front_tests {
+    use super::*;
+
+    fn form(extra: Value) -> Value {
+        let mut f = json!({"units": "mm", "width": "400", "height": "150", "depth": "450", "thickness": "15", "joint_bit": "6",
+            "groove_height": "10", "bottom_thickness": "6", "front_style": "integral", "pull": "finger", "finger_width": "90", "finger_depth": "25"});
+        for (k, v) in extra.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        f
+    }
+
+    #[test]
+    fn the_finger_pull_is_cut_into_the_fronts_outline() {
+        for joint in ["butt", "dado", "box"] {
+            let s = Spec::from_form(&form(json!({"joint": joint}))).unwrap();
+            let p = plan(&s, [0.0, 0.0]);
+            let f = &p.parts[2];
+            let mid = f.at[0] + f.length / 2.0;
+            let top = f.at[1] + 150.0;
+            for q in [[mid - 45.0, top], [mid - 45.0, top - 25.0], [mid + 45.0, top - 25.0], [mid + 45.0, top]] {
+                assert!(f.outline.contains(&q), "{joint}: {q:?} in {:?}", f.outline);
+            }
+            assert!(!p.parts[3].outline.iter().any(|q| (q[1] - (p.parts[3].at[1] + 125.0)).abs() < 1e-9), "the back has none");
+            assert!(p.holes.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_holes_are_placed_on_the_front_as_laid_out() {
+        let s = Spec::from_form(&form(json!({"joint": "butt", "front_style": "box", "pull": "knob", "pull_diameter": "5", "screw_inset": "30"})))
+            .unwrap();
+        let p = plan(&s, [100.0, 50.0]);
+        let f = &p.parts[2];
+        assert_eq!(p.holes.len(), 3);
+        assert_eq!(p.holes[0].at, [f.at[0] + 185.0, f.at[1] + 83.0], "the knob, centred");
+        assert_eq!(p.holes[1].at, [f.at[0] + 30.0, f.at[1] + 83.0]);
+        let list = cut_list(&s, &p.parts);
+        assert!(list[1].get("notes").is_none(), "a box front is no show face");
+        let i = Spec::from_form(&form(json!({"joint": "butt"}))).unwrap();
+        assert_eq!(cut_list(&i, &plan(&i, [0.0, 0.0]).parts)[1]["notes"], "the drawer's show face");
     }
 }
