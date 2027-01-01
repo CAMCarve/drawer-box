@@ -53,8 +53,9 @@ jobs:
           echo "SolidCraft routing at $(cat COMMIT)"
           ./solidcraft-cli --version
 
+      # Fails on warnings too (#33).
       - name: Check the package
-        run: ~/solidcraft-cli/solidcraft-cli plugin check dist/drawer-box
+        run: ./tools/check-package.sh ~/solidcraft-cli/solidcraft-cli dist/drawer-box
 
       # Installs the package in a scratch host and runs every case in tests/.
       - name: Test on the host
