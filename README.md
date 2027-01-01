@@ -9,6 +9,19 @@ It is built like CAMCarve Lightbox Frame: Rust compiled to a WebAssembly compone
 
 **Status:** being built. The first release's features are tracked in this repository's issues.
 
+## Corners
+
+- **Dado** (the default): the front and back sit in dados across the sides.
+  - The dados are as wide as the front and back are thick.
+  - Their depth and their setback from the sides' ends are fields.
+  - They run through, or stop short of the top. Stopped dados end in dogbones, and the front's and back's top corners are cut back over them.
+- **Box joint:** equal fingers up each corner. The sides hold the bottom one and, with an odd count, the top one. The fingers must be wider than the joint bit.
+- **Butt:** the front and back between the sides, for screws or glue.
+
+With **Dogbone corner relief** on (the default), each inside corner a square part seats in gets a
+dogbone sized for the joint bit, and pockets run out past the parts' edges. The dogbone code is
+Lightbox Frame's.
+
 ## Slides
 
 The **Slides** field fills in the clearances from the slide maker's published spec sheet. Numbers

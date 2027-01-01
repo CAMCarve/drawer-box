@@ -32,6 +32,16 @@ length("notch_length", S, "Back notch length", "35 mm", "Undermount slides: the 
 length("notch_height", S, "Back notch height", "13 mm", "Undermount slides: the notch's height, up from the back's bottom edge", **NOTCHED)
 length("thickness", S, "Side thickness", "1/2 in", "The thickness of the sides, front and back: the material the job is cut from")
 length("bottom_thickness", S, "Bottom thickness", "1/4 in", "The bottom's thickness")
+S = "Corners"
+choice("joint", S, "Joint", "dado", [("dado", "Dado"), ("box", "Box joint"), ("butt", "Butt")], "How the front and back meet the sides. Dado: they sit in dados across the sides. Box joint: interlocking fingers up each corner. Butt: between the sides, for screws or glue")
+DADO = {"field": "joint", "eq": "dado"}
+length("dado_depth", S, "Dado depth", "1/4 in", "How deep the dados go into the sides", **{"x-solidcraft-visible-when": DADO})
+length("dado_setback", S, "Dado setback", "1/4 in", "How far the dados are in from the sides' ends: the sides run this far past the front and back", **{"x-solidcraft-visible-when": DADO})
+f("dado_blind", S, "Stopped dados", "Stop the dados short of the sides' top, so the joint doesn't show there; the front's and back's top corners are cut back to cover the dados' ends. Off: the dados run through", type="boolean", default=False, **{"x-solidcraft-visible-when": DADO})
+length("blind_stop", S, "Stop short of the top by", "1/2 in", "Stopped dados: how far short of the sides' top they end", **{"x-solidcraft-visible-when": {"all": [DADO, {"field": "dado_blind", "eq": True}]}})
+f("fingers", S, "Fingers", "How many equal fingers up each corner: the sides hold the bottom one (and, with an odd count, the top one), the front and back the others", type="string", default="5", **{"x-solidcraft-visible-when": {"field": "joint", "eq": "box"}})
+length("joint_bit", S, "Joint bit diameter", "1/4 in", "The end mill the joints are cut with: the dados must be wider than it, the fingers too, and the dogbones are sized for it")
+f("corner_relief", S, "Dogbone corner relief", "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit, and pockets run out past the parts' edges", type="boolean", default=True)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 man = {

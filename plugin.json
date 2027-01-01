@@ -191,6 +191,97 @@
               "type": "string",
               "default": "1/4 in"
             },
+            "joint": {
+              "title": "Joint",
+              "description": "How the front and back meet the sides. Dado: they sit in dados across the sides. Box joint: interlocking fingers up each corner. Butt: between the sides, for screws or glue",
+              "x-solidcraft-section": "Corners",
+              "type": "string",
+              "default": "dado",
+              "oneOf": [
+                {
+                  "const": "dado",
+                  "title": "Dado"
+                },
+                {
+                  "const": "box",
+                  "title": "Box joint"
+                },
+                {
+                  "const": "butt",
+                  "title": "Butt"
+                }
+              ]
+            },
+            "dado_depth": {
+              "title": "Dado depth",
+              "description": "How deep the dados go into the sides: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/4 in",
+              "x-solidcraft-visible-when": {
+                "field": "joint",
+                "eq": "dado"
+              }
+            },
+            "dado_setback": {
+              "title": "Dado setback",
+              "description": "How far the dados are in from the sides' ends: the sides run this far past the front and back: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/4 in",
+              "x-solidcraft-visible-when": {
+                "field": "joint",
+                "eq": "dado"
+              }
+            },
+            "dado_blind": {
+              "title": "Stopped dados",
+              "description": "Stop the dados short of the sides' top, so the joint doesn't show there; the front's and back's top corners are cut back to cover the dados' ends. Off: the dados run through",
+              "type": "boolean",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "joint",
+                "eq": "dado"
+              }
+            },
+            "blind_stop": {
+              "title": "Stop short of the top by",
+              "description": "Stopped dados: how far short of the sides' top they end: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in",
+              "x-solidcraft-visible-when": {
+                "all": [
+                  {
+                    "field": "joint",
+                    "eq": "dado"
+                  },
+                  {
+                    "field": "dado_blind",
+                    "eq": true
+                  }
+                ]
+              }
+            },
+            "fingers": {
+              "title": "Fingers",
+              "description": "How many equal fingers up each corner: the sides hold the bottom one (and, with an odd count, the top one), the front and back the others",
+              "type": "string",
+              "default": "5",
+              "x-solidcraft-visible-when": {
+                "field": "joint",
+                "eq": "box"
+              }
+            },
+            "joint_bit": {
+              "title": "Joint bit diameter",
+              "description": "The end mill the joints are cut with: the dados must be wider than it, the fingers too, and the dogbones are sized for it: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/4 in"
+            },
+            "corner_relief": {
+              "title": "Dogbone corner relief",
+              "description": "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit, and pockets run out past the parts' edges",
+              "type": "boolean",
+              "default": true
+            },
             "gap": {
               "title": "Gap between parts",
               "description": "Space between the parts laid out, and round them to the material's edge: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",

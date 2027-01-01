@@ -1,17 +1,1 @@
-{
-  "entry": "drawer-box",
-  "description": "A design whose job has its corner at 50, 30 and 25 mm material, 400 x 300: the run keeps the corner and the thickness, lays the parts out from that corner, grows the material to hold them, and says all three",
-  "design": "design-held-job.sc",
-  "params": {},
-  "expect": {
-    "reply": {
-      "result": {
-        "warnings": [
-          "the design's job has its corner at 1.9685 in, 1.1811 in: the run keeps it and lays the parts out from there",
-          "the design's job has 0.9843 in thick material and the sides are 0.5 in thick: the run changes neither. Make the two the same",
-          "the job's material grows to hold the parts: 15.748 in x 11.811 in becomes 43.5 in x 34 in"
-        ]
-      }
-    }
-  }
-}
+{"entry":"drawer-box","description":"A design whose job has its corner at 50, 30 and 25 mm material, 400 x 300: the run keeps the corner and the thickness, lays the parts out from that corner, grows the material to hold them, and says all three","design":"design-held-job.sc","params":{"joint":"butt"},"expect":{"reply":{"result":{"warnings":["the design's job has its corner at 1.9685 in, 1.1811 in: the run keeps it and lays the parts out from there","the design's job has 0.9843 in thick material and the sides are 0.5 in thick: the run changes neither. Make the two the same","the job's material grows to hold the parts: 15.748 in x 11.811 in becomes 43.5 in x 34 in"]}}}}

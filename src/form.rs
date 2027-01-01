@@ -22,7 +22,6 @@ pub fn length_mm(p: &Value, key: &str, default_mm: f64, k: f64) -> Result<f64, P
 }
 
 /// A plain number field (counts): `default` when missing or blank, else the number.
-#[allow(dead_code)] // the form's counts come with the box joint (#4)
 pub fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(default),
@@ -36,7 +35,6 @@ pub fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
 
 /// A checkbox: `default` when missing, null or blank; else true or false, from a JSON
 /// boolean, a number (0 is false) or text ("true", "yes", "on", "1", and their opposites).
-#[allow(dead_code)] // the form's checkboxes come with the model and toolpaths (#8, #9)
 pub fn flag(p: &Value, key: &str, default: bool) -> Result<bool, PluginError> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(default),
@@ -158,7 +156,7 @@ mod tests {
             let (b, ub) = parse_amount(inch[key]["default"].as_str().unwrap()).unwrap();
             assert!((a * ua.unwrap() - b * ub.unwrap()).abs() < 0.006, "{key}");
         }
-        assert_eq!(mm.len(), 12);
+        assert_eq!(mm.len(), 16);
         assert!(length_defaults(&Value::Null, false).is_empty());
     }
     use serde_json::json;
