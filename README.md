@@ -106,7 +106,9 @@ engraved turned off, with that sheet's profile.
 ## Starters
 
 **Starter** fills in a common drawer and holds its fields while it is picked (Custom frees them).
-Each is sized by its opening, so its slide fills in the clearances from the maker's sheet:
+A run made without the dialog (a script or an assistant) fills in only the fields it leaves out:
+a size it gives is used, and where it differs from the starter's the reply warns. Each is sized by
+its opening, so its slide fills in the clearances from the maker's sheet:
 
 | Starter | Sides | Bottom | Slides | Corners |
 |---|---|---|---|---|

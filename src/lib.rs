@@ -215,6 +215,7 @@ fn build_model(s: &drawer::Spec, plan: &drawer::Plan, assemble: bool, warnings: 
 fn build(p: &Value) -> Result<Value, PluginError> {
     // A starter's sizes over the form's, as the dialog shows them held.
     let p = &starters::with_starter(p);
+    let starter_notes = starters::differences(p);
     let toolpaths = form::flag(p, "create_toolpaths", true)?;
     let modelled = form::flag(p, "create_model", true)?;
     let assemble = modelled && form::flag(p, "model_assembled", true)?;
@@ -241,7 +242,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
                 break;
             }
             applied.extend(list.iter().map(|g| g.applied(&now)));
-            form = suggest::apply(&form, &now, &list);
+            form = suggest::apply(&form, &list);
         }
     }
     let mut spec = drawer::Spec::from_form(&form)?;
@@ -263,6 +264,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     }
     let need = drawer::material_size(&spec, parts, corner);
     let (mut warnings, slide) = spec.slide.check(&spec);
+    warnings.splice(0..0, starter_notes);
     warnings.extend(spec.notch_warning());
     warnings.extend(drawer::relief_warning(&plan));
     // With toolpaths, the profile's bit needs the wider gap: that warning says it (below).
@@ -425,7 +427,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         }
         let entered: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
         // The rest of the hook reads the form as a picked starter fills it in.
-        let mut values = starters::with_starter(&entered);
+        let mut values = starters::held(&entered);
         let inches = form::text(&values, "units").unwrap_or("in") != "mm";
         let defaults: Value = serde_json::from_str(DEFAULTS).unwrap_or_default();
         let mut out = form::length_defaults(&defaults, inches);

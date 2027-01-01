@@ -122,8 +122,6 @@ impl Slide {
         (self == Slide::Blum563H).then_some(BLUM_NOTCH)
     }
 
-    /// What the box breaks of the slide's rules, each said with the maker's number; and the slide
-    /// the box takes, as the reply names it. Nothing is changed.
     /// The sizes the slide's sheet asks for where the box breaks its rules, each with the field that
     /// sets it: the box's depth (or with the opening, the back clearance) to a length the slide
     /// comes in, and with the opening, the side and top clearances its sheet gives.
@@ -134,29 +132,31 @@ impl Slide {
         match self {
             Slide::None => {}
             Slide::Blum563H => {
-                if !BLUM_LENGTHS.iter().any(|(l, _, _, _)| (s.depth - l).abs() <= SAME) {
-                    match s.opening {
-                        // The longest drawer the opening takes, with the back clearance that leaves.
-                        Some([_, _, od]) => {
-                            if let Some((l, _, part, _)) = blum_fit(od) {
-                                out.push(Suggestion::new(
-                                    "back_clearance",
-                                    s.clearances[3],
-                                    od - l,
-                                    format!("{name}'s {part} runner takes a {} drawer; the opening's depth less this leaves one", u(l)),
-                                ));
-                            }
-                        }
-                        None => {
-                            let l = BLUM_LENGTHS.iter().rev().find(|(l, _, _, _)| *l <= s.depth + SAME).unwrap_or(&BLUM_LENGTHS[0]).0;
+                let fitted = BLUM_LENGTHS.iter().find(|(l, _, _, _)| (s.depth - l).abs() <= SAME);
+                match s.opening {
+                    // The longest drawer the opening takes, with the back clearance that leaves: for a
+                    // box of no Blum length, or of one whose runner needs a deeper opening.
+                    Some([_, _, od]) => {
+                        if (fitted.is_none() || fitted.is_some_and(|(_, need, _, _)| od < need - 1e-9))
+                            && let Some((l, _, part, _)) = blum_fit(od)
+                        {
                             out.push(Suggestion::new(
-                                "depth",
-                                s.depth,
-                                l,
-                                format!("{name} comes for drawers 229 to 533 mm (9 to 21 in) long: the nearest at most this deep"),
+                                "back_clearance",
+                                s.clearances[3],
+                                od - l,
+                                format!("{name}'s {part} runner takes a {} drawer in this opening; its depth less this leaves one", u(l)),
                             ));
                         }
                     }
+                    None if fitted.is_none() => {
+                        let shorter = BLUM_LENGTHS.iter().rev().find(|(l, _, _, _)| *l <= s.depth + SAME);
+                        let (l, why) = match shorter {
+                            Some(f) => (f.0, "the nearest at most this deep"),
+                            None => (BLUM_LENGTHS[0].0, "the shortest"),
+                        };
+                        out.push(Suggestion::new("depth", s.depth, l, format!("{name} comes for drawers 229 to 533 mm (9 to 21 in) long: {why}")));
+                    }
+                    None => {}
                 }
                 if let Some([ow, oh, _]) = s.opening {
                     let inside = s.width - 2.0 * s.thickness;
@@ -169,7 +169,8 @@ impl Slide {
                         ));
                     }
                     if s.height > oh - BLUM_HEIGHT + 1e-9 {
-                        let top = BLUM_HEIGHT - s.clearances[2];
+                        // At least the sheet's own top clearance.
+                        let top = (BLUM_HEIGHT - s.clearances[2]).max(BLUM_TOP_CLEARANCE);
                         out.push(Suggestion::new(
                             "top_clearance",
                             s.clearances[1],
@@ -197,6 +198,8 @@ impl Slide {
         out
     }
 
+    /// What the box breaks of the slide's rules, each said with the maker's number; and the slide
+    /// the box takes, as the reply names it. Nothing is changed.
     pub fn check(self, s: &Spec) -> (Vec<String>, Option<String>) {
         let u = |v: f64| s.show(v);
         let name = self.name();

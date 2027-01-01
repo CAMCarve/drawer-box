@@ -49,6 +49,13 @@ fn round_down(s: &Spec, v: f64) -> f64 {
 /// Every size the run would suggest for the form as `s` reads it. `toolpaths`: the parts are cut
 /// out with the bit, so the gap must be as wide as it.
 pub fn all(s: &Spec, toolpaths: bool) -> Vec<Suggestion> {
+    let mut out = every(s, toolpaths);
+    // A size already as suggested is no suggestion.
+    out.retain(|g| (g.now - g.to).abs() > 1e-6);
+    out
+}
+
+fn every(s: &Spec, toolpaths: bool) -> Vec<Suggestion> {
     let mut out = s.slide.suggestions(s);
     if let Some(recess) = s.slide.bottom_recess().filter(|_| s.bottom.fit != Fit::Rabbet)
         && (s.bottom.height - recess).abs() > 0.5
@@ -78,11 +85,16 @@ pub fn all(s: &Spec, toolpaths: bool) -> Vec<Suggestion> {
     out
 }
 
-/// The form with each suggestion's size in its field, in the form's units.
-pub fn apply(p: &Value, s: &Spec, list: &[Suggestion]) -> Value {
+/// The form with each suggestion's size in its field, written exactly in mm (a written unit wins
+/// over the form's), so the size the check meets is the one suggested, not one rounded for the
+/// reply. A form that isn't an object is left as it is.
+pub fn apply(p: &Value, list: &[Suggestion]) -> Value {
     let mut p = p.clone();
-    for g in list {
-        p[g.field] = json!(s.show(g.to));
+    if let Some(o) = p.as_object_mut() {
+        for g in list {
+            let v = format!("{:.6}", g.to);
+            o.insert(g.field.to_string(), json!(format!("{} mm", v.trim_end_matches('0').trim_end_matches('.'))));
+        }
     }
     p
 }
@@ -119,10 +131,50 @@ mod tests {
         // Applied, the form has none left.
         let applied = apply(
             &json!({"slide": "blum_563h", "size_by": "opening", "width": "18", "height": "6", "depth": "21", "thickness": "1/2", "side_clearance": "1/2", "top_clearance": "0", "back_clearance": "1"}),
-            &s,
             &g,
         );
         assert!(all(&spec(applied), false).is_empty());
+    }
+
+    #[test]
+    fn applied_in_inches_the_sizes_clear_their_problems_in_one_round() {
+        // Blum's top clearance, 21 − 5 = 16 mm, is 0.6299 in as the reply writes it: too little.
+        let form = json!({"slide": "blum_563h", "size_by": "opening", "width": "18", "height": "6", "depth": "22", "bottom_clearance": "5 mm", "top_clearance": "0"});
+        let s = spec(form.clone());
+        let g = all(&s, false);
+        assert!(g.iter().any(|x| x.field == "top_clearance"), "{g:?}");
+        let after = spec(apply(&form, &g));
+        assert!(all(&after, false).is_empty(), "{:?}", all(&after, false));
+        assert!(after.slide.check(&after).0.is_empty(), "{:?}", after.slide.check(&after).0);
+        // A 5/32 in bit's gap, 0.15625 in.
+        let form = json!({"joint_bit": "5/32", "gap": "1/16"});
+        let s = spec(form.clone());
+        let g = all(&s, true);
+        let after = spec(apply(&form, &g));
+        assert!((after.gap - 3.96875).abs() < 1e-9 && all(&after, true).is_empty(), "{}", after.gap);
+    }
+
+    #[test]
+    fn a_blum_opening_too_shallow_for_its_runner_is_offered_a_shorter_one() {
+        // 540 − 7 makes a 533 box, whose runner needs 557 mm: the 457 one fits, 83 mm back.
+        let s = spec(
+            json!({"units": "mm", "slide": "blum_563h", "size_by": "opening", "width": "450", "height": "150", "depth": "540", "thickness": "15", "back_clearance": "7"}),
+        );
+        assert_eq!(s.depth, 533.0);
+        let g = all(&s, false);
+        assert_eq!(g.iter().find(|x| x.field == "back_clearance").map(|x| x.to), Some(83.0), "{g:?}");
+    }
+
+    #[test]
+    fn the_shortest_blum_and_its_least_top_clearance() {
+        let s = spec(json!({"units": "mm", "slide": "blum_563h", "depth": "200", "thickness": "15"}));
+        let g = all(&s, false);
+        assert!((g[0].to, g[0].reason.ends_with("the shortest")) == (229.0, true), "{g:?}");
+        let s = spec(
+            json!({"units": "mm", "slide": "blum_563h", "size_by": "opening", "width": "450", "height": "150", "depth": "560", "thickness": "15", "bottom_clearance": "20", "top_clearance": "0"}),
+        );
+        assert_eq!(all(&s, false).iter().find(|x| x.field == "top_clearance").map(|x| x.to), Some(7.0), "Blum's own 7 mm at least");
+        assert_eq!(spec(json!({"gap": "1/32"})).show(25.4 / 32.0), "0.03125 in");
     }
 
     #[test]

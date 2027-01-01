@@ -191,7 +191,10 @@ impl Spec {
 
     /// A length as the reply says it: in the form's units.
     pub fn show(&self, mm: f64) -> String {
-        if self.inches { format!("{} in", trim(mm / 25.4, 4)) } else { format!("{} mm", trim(mm, 2)) }
+        // A 1/32 in step keeps its fifth place: 1/32 in is 0.03125 in, not 0.0312.
+        let v = mm / 25.4;
+        let places = if ((v * 32.0).round() - v * 32.0).abs() < 1e-9 { 5 } else { 4 };
+        if self.inches { format!("{} in", trim(v, places)) } else { format!("{} mm", trim(mm, 2)) }
     }
 
     /// The front's and back's length, and how far the bottom reaches front to back.
@@ -370,7 +373,7 @@ impl Spec {
                 format!("a dado at each end, {} wide and {} deep, {} in from the end, {run}", u(self.thickness), u(depth), u(setback))
             }
             (Joint::Dado { depth, stop, .. }, _) => {
-                let cut = stop.map_or(String::new(), |st| format!(", cut back {} at the top", u(st)));
+                let cut = stop.map_or(String::new(), |st| format!(", stopping {} short of the top where the dados stop", u(st)));
                 format!("a tongue {} long at each end, into the sides' dados{cut}", u(depth))
             }
             (Joint::Box { count }, _) => {
@@ -390,10 +393,12 @@ impl Spec {
             return None;
         }
         let u = |v: f64| self.show(v);
-        Some(match b.fit {
-            Fit::Rabbet => format!("a rabbet {} deep and {} high along its bottom edge, inside", u(b.depth), u(self.bottom_thickness)),
-            _ => format!("a groove {} deep and {} wide, {} up, inside", u(b.depth), u(self.bottom_thickness), u(b.height)),
-        })
+        Some(
+            match b.fit {
+                Fit::Rabbet => format!("a rabbet {} deep and {} high along its bottom edge, inside", u(b.depth), u(self.bottom_thickness)),
+                _ => format!("a groove {} deep and {} wide, {} up, inside", u(b.depth), u(self.bottom_thickness), u(b.height)),
+            } + if self.groove_start(p.name) >= 0.0 { ", stopped short of the ends" } else { ", run out through the ends" },
+        )
     }
 
     /// The dogbones' radius and distance from the corner: None without corner relief.
@@ -865,10 +870,13 @@ mod tests {
         .unwrap();
         let mut list = cut_list(&s, &plan(&s, [0.0, 0.0]).parts);
         // The joints' and grooves' notes, tested on their own.
-        assert_eq!(list[0]["notes"], "the front and back fit between the sides; a groove 6.35 mm deep and 6 mm wide, 12.7 mm up, inside");
+        assert_eq!(
+            list[0]["notes"],
+            "the front and back fit between the sides; a groove 6.35 mm deep and 6 mm wide, 12.7 mm up, inside, stopped short of the ends"
+        );
         assert_eq!(
             list[1]["notes"],
-            "fits between the sides: screwed or glued through them; a groove 6.35 mm deep and 6 mm wide, 12.7 mm up, inside"
+            "fits between the sides: screwed or glued through them; a groove 6.35 mm deep and 6 mm wide, 12.7 mm up, inside, run out through the ends"
         );
         for line in &mut list[..3] {
             line.as_object_mut().unwrap().remove("notes");
@@ -1396,11 +1404,11 @@ mod joint_note_tests {
         let n = notes(json!({"units": "mm", "thickness": "15", "bottom_thickness": "15", "dado_blind": true}));
         assert_eq!(
             n[0],
-            "a dado at each end, 15 mm wide and 6.35 mm deep, 6.35 mm in from the end, stopped 12.7 mm short of the top; a groove 6.35 mm deep and 15 mm wide, 12.7 mm up, inside"
+            "a dado at each end, 15 mm wide and 6.35 mm deep, 6.35 mm in from the end, stopped 12.7 mm short of the top; a groove 6.35 mm deep and 15 mm wide, 12.7 mm up, inside, stopped short of the ends"
         );
         assert_eq!(
             n[1],
-            "a tongue 6.35 mm long at each end, into the sides' dados, cut back 12.7 mm at the top; a groove 6.35 mm deep and 15 mm wide, 12.7 mm up, inside"
+            "a tongue 6.35 mm long at each end, into the sides' dados, stopping 12.7 mm short of the top where the dados stop; a groove 6.35 mm deep and 15 mm wide, 12.7 mm up, inside, run out through the ends"
         );
         assert_eq!(n[3], "", "the bottom on the job, with nothing to say");
         let n = notes(
@@ -1408,11 +1416,11 @@ mod joint_note_tests {
         );
         assert_eq!(
             n[0],
-            "5 finger bands at each end, 30 mm high and 15 mm deep, the first at the bottom edge; a rabbet 6.35 mm deep and 15 mm high along its bottom edge, inside"
+            "5 finger bands at each end, 30 mm high and 15 mm deep, the first at the bottom edge; a rabbet 6.35 mm deep and 15 mm high along its bottom edge, inside, stopped short of the ends"
         );
         assert_eq!(
             n[1],
-            "5 finger bands at each end, 30 mm high and 15 mm deep, the first set in at the bottom edge; a rabbet 6.35 mm deep and 15 mm high along its bottom edge, inside"
+            "5 finger bands at each end, 30 mm high and 15 mm deep, the first set in at the bottom edge; a rabbet 6.35 mm deep and 15 mm high along its bottom edge, inside, stopped short of the ends"
         );
         // A slid-in bottom's back has no groove.
         let n = notes(json!({"units": "mm", "thickness": "15", "bottom_thickness": "15", "bottom_fit": "slide_in"}));
