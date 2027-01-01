@@ -1,0 +1,24 @@
+{
+  "entry": "drawer-box",
+  "description": "A bottom in a rabbet with Blum 563H slides, which need it 13 mm up: said, and the bottom is kept where it was asked for",
+  "params": {
+    "units": "mm",
+    "width": "400",
+    "height": "120",
+    "depth": "533",
+    "thickness": "15",
+    "joint": "butt",
+    "slide": "blum_563h",
+    "bottom_fit": "rabbet"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "bottom": "in a rabbet 6.35 mm deep round the bottom edges, screwed up into it",
+        "warnings": [
+          "Blum TANDEM plus BLUMOTION 563H needs the bottom 13 mm up from the sides' bottom edge; a bottom in a rabbet is flush with it. Pick In a groove or Slid in"
+        ]
+      }
+    }
+  }
+}

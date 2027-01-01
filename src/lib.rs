@@ -11,6 +11,7 @@ use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use serde_json::{Value, json};
 use std::cell::Cell;
 
+mod bottom;
 mod drawer;
 mod form;
 mod geom;
@@ -29,6 +30,8 @@ const ENTRY: &str = "drawer-box";
 const PREFIX: &str = "DB_";
 const PARTS: &str = "DB_Parts";
 const DADOS: &str = "DB_Dados";
+const GROOVES: &str = "DB_Grooves";
+const BOTTOM: &str = "DB_Bottom";
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
@@ -88,14 +91,22 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     warnings.extend(drawer::relief_warning(&plan));
     warnings.extend(spec.gap_warning());
     warnings.extend(spec.finger_notch_warning());
+    warnings.extend(spec.recess_warning());
+    warnings.extend(spec.groove_warning());
     warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {
         run("routing.job_setup", &call)?;
     }
-    draw(PARTS, parts.iter().map(|p| &p.outline))?;
+    draw(PARTS, parts.iter().filter(|p| p.on_job).map(|p| &p.outline))?;
     if !plan.dados.is_empty() {
         draw(DADOS, plan.dados.iter())?;
+    }
+    if !plan.grooves.is_empty() {
+        draw(GROOVES, plan.grooves.iter())?;
+    }
+    if parts.iter().any(|p| !p.on_job) {
+        draw(BOTTOM, parts.iter().filter(|p| !p.on_job).map(|p| &p.outline))?;
     }
     let [w, h, d] = [spec.width, spec.height, spec.depth].map(|v| spec.show(v));
     Ok(json!({
@@ -103,6 +114,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         "opening": spec.opening.map(|o| json!({ "width": spec.show(o[0]), "height": spec.show(o[1]), "depth": spec.show(o[2]) })),
         "slide": slide,
         "joint": spec.joint.describe(|v| spec.show(v)),
+        "bottom": spec.bottom.describe(|v| spec.show(v)),
         "cut_list": drawer::cut_list(&spec, parts),
         "warnings": warnings,
     }))
