@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      # The generator, form reading and routing asks run natively.
+      - run: cargo fmt --all --check
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
+
+  # The plugin on the host: packaged, checked, and every case in tests/ run. Until a SolidCraft
+  # release has the routing commands, the host is a solidcraft-cli built from
+  # CAMCarve/routing-solidcraft's `routing`, published to CAMCarve/routing's `routing-cli`
+  # pre-release (CAMCarve/routing#126); its COMMIT asset names the commit it was built from.
+  plugin:
+    name: Package, check and test on SolidCraft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools
+
+      - name: Package
+        run: ./tools/package.sh
+
+      - name: solidcraft-cli from routing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ~/solidcraft-cli && cd ~/solidcraft-cli
+          gh release download routing-cli -R CAMCarve/routing -p solidcraft-cli-linux-x86_64.tar.gz -p SHA256SUMS.txt -p COMMIT
+          sha256sum -c SHA256SUMS.txt
+          tar xzf solidcraft-cli-linux-x86_64.tar.gz --strip-components=1
+          echo "SolidCraft routing at $(cat COMMIT)"
+          ./solidcraft-cli --version
+
+      - name: Check the package
+        run: ~/solidcraft-cli/solidcraft-cli plugin check dist/drawer-box
+
+      # Installs the package in a scratch host and runs every case in tests/.
+      - name: Test on the host
+        run: ~/solidcraft-cli/solidcraft-cli plugin test dist/drawer-box.zip

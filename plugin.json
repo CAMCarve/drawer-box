@@ -1,0 +1,109 @@
+{
+  "id": "drawer-box",
+  "name": "CAMCarve Drawer Box",
+  "version": "0.1.0",
+  "min_host_version": "0.65.0",
+  "description": "A drawer box's parts laid flat on the sheet: set the box's size and material, and its sides, front, back and bottom are drawn as sketches.",
+  "capabilities": [
+    "commands@0.2",
+    "dialog@0.1"
+  ],
+  "runtime": {
+    "module": "drawerbox.wasm",
+    "commands": [
+      "document.inspect",
+      "sketch.create",
+      "sketch.finish",
+      "sketch.line",
+      "timeline.delete"
+    ],
+    "limits": {
+      "fuel": 100000000000,
+      "memory_mib": 128,
+      "deadline_ms": 30000
+    },
+    "entries": [
+      {
+        "name": "drawer-box",
+        "kind": "command",
+        "effect": "edit",
+        "dialog_hook": true,
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Routing",
+            "label": "Drawer Box",
+            "model_group": false
+          },
+          {
+            "kind": "menu",
+            "name": "Drawer Box"
+          }
+        ],
+        "input_schema": {
+          "type": "object",
+          "description": "A drawer box's parts, laid flat on the sheet",
+          "x-solidcraft-field-order": "declared",
+          "x-solidcraft-sections": "collapsible",
+          "x-solidcraft-preview": false,
+          "properties": {
+            "units": {
+              "title": "Units",
+              "description": "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins",
+              "x-solidcraft-section": "Drawer",
+              "type": "string",
+              "default": "in",
+              "oneOf": [
+                {
+                  "const": "in",
+                  "title": "Inches"
+                },
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                }
+              ]
+            },
+            "width": {
+              "title": "Box width",
+              "description": "The drawer box's outside width, side to side: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "16 in"
+            },
+            "height": {
+              "title": "Box height",
+              "description": "The drawer box's outside height: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "6 in"
+            },
+            "depth": {
+              "title": "Box depth",
+              "description": "The drawer box's outside depth, front to back: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "21 in"
+            },
+            "thickness": {
+              "title": "Side thickness",
+              "description": "The thickness of the sides, front and back: the material the job is cut from: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/2 in"
+            },
+            "bottom_thickness": {
+              "title": "Bottom thickness",
+              "description": "The bottom's thickness: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "type": "string",
+              "default": "1/4 in"
+            },
+            "gap": {
+              "title": "Gap between parts",
+              "description": "Space between the parts laid out: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
+              "x-solidcraft-section": "Parts on the Sheet",
+              "type": "string",
+              "default": "1/2 in"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,106 @@
+//! SolidCraft's "CAMCarve Drawer Box" plugin: a dialog of a drawer box's sizes that draws its
+//! parts laid flat as sketches on the material's top. Every sketch it draws is named `DB_…`; a
+//! re-run deletes the last run's first.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
+
+wit_bindgen::generate!({ world: "drawerbox", path: "wit/plugin.wit" });
+
+use craft::plugin::commands;
+use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
+use serde_json::{Value, json};
+use std::cell::Cell;
+
+mod drawer;
+mod form;
+
+struct Plugin;
+
+/// Each dialog field's default, written with the manifest by tools/manifest.py.
+const DEFAULTS: &str = include_str!("defaults.json");
+
+const ENTRY: &str = "drawer-box";
+
+/// Every sketch and feature this plugin makes starts with this.
+const PREFIX: &str = "DB_";
+const PARTS: &str = "DB_Parts";
+
+fn bad(field: &str, reason: impl Into<String>) -> PluginError {
+    PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
+}
+
+thread_local! {
+    /// Host commands this run has made so far.
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The most host commands a run makes.
+const CALL_BUDGET: usize = 250;
+
+fn run(cmd: &str, params: &Value) -> Result<Value, PluginError> {
+    if CALLS.get() >= CALL_BUDGET {
+        return Err(PluginError::LimitExceeded(format!("this run has made {CALL_BUDGET} host commands")));
+    }
+    CALLS.set(CALLS.get() + 1);
+    let reply = commands::run(cmd, &params.to_string())?;
+    serde_json::from_str(&reply)
+        .map_err(|e| PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") }))
+}
+
+/// Delete the last run's sketches and features, newest first.
+fn cleanup() -> Result<(), PluginError> {
+    let doc = run("document.inspect", &json!({ "timeline": "summary", "bodies": false }))?;
+    if let Some(tl) = doc["timeline"].as_array() {
+        for f in tl.iter().rev() {
+            if f["name"].as_str().is_some_and(|n| n.starts_with(PREFIX)) {
+                run("timeline.delete", &json!({ "feature": f["name"] }))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn build(p: &Value) -> Result<Value, PluginError> {
+    let spec = drawer::Spec::from_form(p)?;
+    let parts = drawer::parts(&spec, [0.0, 0.0]);
+    cleanup()?;
+    run("sketch.create", &json!({ "plane": "XY", "name": PARTS }))?;
+    for part in &parts {
+        run("sketch.line", &json!({ "points": part.outline(), "closed": true }))?;
+    }
+    run("sketch.finish", &json!({}))?;
+    let listed: Vec<Value> = parts
+        .iter()
+        .map(|p| json!({ "name": p.name, "length": spec.show(p.length), "width": spec.show(p.width), "thickness": spec.show(p.thick) }))
+        .collect();
+    Ok(json!({ "parts": listed, "warnings": Vec::<String>::new() }))
+}
+
+impl exports::craft::plugin::entry::Guest for Plugin {
+    fn execute(entry: String, params: String) -> Result<String, PluginError> {
+        let p: Value =
+            if params.trim().is_empty() { json!({}) } else { serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))? };
+        if !p.is_object() {
+            return Err(bad("params", "must be a JSON object"));
+        }
+        match entry.as_str() {
+            ENTRY => build(&p).map(|v| v.to_string()),
+            other => Err(PluginError::Unsupported(format!("unknown entry {other}"))),
+        }
+    }
+}
+
+impl exports::craft::plugin::dialog_provider::Guest for Plugin {
+    /// The length fields' defaults in the units picked, so switching Units converts those still
+    /// at their default. It only reads the form.
+    fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
+        if entry != ENTRY {
+            return Ok("{}".into());
+        }
+        let values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        let inches = form::text(&values, "units").unwrap_or("in") != "mm";
+        let defaults: Value = serde_json::from_str(DEFAULTS).unwrap_or_default();
+        Ok(Value::Object(form::length_defaults(&defaults, inches)).to_string())
+    }
+}
+
+export!(Plugin);
