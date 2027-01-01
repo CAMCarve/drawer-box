@@ -143,7 +143,7 @@ impl Front {
             Pull::Finger { width, depth } => {
                 if width <= on.bit || depth <= 0.0 {
                     return Err(if width <= on.bit {
-                        bad("finger_width", format!("must be wider than the bit that cuts it ({})", show(on.bit)))
+                        bad("finger_width", format!("must be wider than the joint bit ({}), which the front's profile is cut with", show(on.bit)))
                     } else {
                         bad("finger_depth", "must be more than 0")
                     });
@@ -174,7 +174,7 @@ impl Front {
             };
             let up = match from {
                 From::Pull if self.pull_drop.is_some() => "pull_drop",
-                From::Pull => "pull_diameter",
+                From::Pull => "pull_at",
                 From::Screw => {
                     if self.screws.is_some_and(|s| s.rows == 2) {
                         "screw_inset"
@@ -199,6 +199,8 @@ impl Front {
                         (From::Screw, From::Screw) if (g.at[1] - y).abs() < 1e-9 => "screw_count",
                         (From::Screw, From::Screw) => "screw_inset",
                         (From::Pull, From::Pull) => "pull_spacing",
+                        _ if self.pull_drop.is_some() => "pull_drop",
+                        _ if self.screws.is_some_and(|s| s.count == 1 && s.rows == 1) => "pull_at",
                         _ => "screw_inset",
                     };
                     return Err(bad(
@@ -369,9 +371,10 @@ mod tests {
             (json!({"screw_count": "10", "screw_diameter": "40", "screw_inset": "30"}), "screw_count"),
             (json!({"pull": "handle", "pull_spacing": "500"}), "pull_spacing"),
             (json!({"pull": "handle", "pull_spacing": "2"}), "pull_spacing"),
-            (json!({"pull": "knob", "screw_count": "1", "pull_at": "top", "pull_drop": "50"}), "screw_inset"),
+            (json!({"pull": "knob", "screw_count": "1", "pull_at": "top", "pull_drop": "50"}), "pull_drop"),
             (json!({"pull": "handle", "pull_spacing": "0"}), "pull_spacing"),
             (json!({"pull": "knob", "pull_at": "top", "pull_drop": "0"}), "pull_drop"),
+            (json!({"pull": "knob", "screw_count": "1", "screw_diameter": "20"}), "pull_at"),
         ] {
             let e = front(p.clone()).err().unwrap_or_else(|| panic!("{p} was taken"));
             assert!(format!("{e:?}").contains(field), "{p}: {e:?}");
