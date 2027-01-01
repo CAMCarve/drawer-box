@@ -1,0 +1,23 @@
+{
+  "entry": "drawer-box",
+  "description": "The metric kitchen starter with a 600 mm opening width entered: the 600 mm is used, not replaced, and the reply says it differs from the starter's 450 mm",
+  "params": {
+    "starter": "kitchen_mm",
+    "width": "600 mm"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "starter": "Kitchen base drawer: 15 mm sides, 6 mm bottom, Blum 563H, dados (mm)",
+        "box": {
+          "width": "588 mm",
+          "height": "129 mm",
+          "depth": "533 mm"
+        },
+        "warnings": [
+          "the Kitchen base drawer: 15 mm sides, 6 mm bottom, Blum 563H, dados (mm) starter has width 450 mm; the 600 mm entered is used"
+        ]
+      }
+    }
+  }
+}

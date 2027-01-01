@@ -26,6 +26,8 @@ pub struct Spec {
     pub depth: f64,
     /// Sized from an opening: its width, height and depth, which the box is worked from.
     pub opening: Option<[f64; 3]>,
+    /// With the opening: its side, top, bottom and back clearances, as read.
+    pub clearances: [f64; 4],
     /// The sides', front's and back's thickness.
     pub thickness: f64,
     pub bottom_thickness: f64,
@@ -93,6 +95,7 @@ impl Spec {
             gap: at_least_0(p, "gap", 12.7, k)?,
             labels: None,
             engrave_width: 0.0,
+            clearances: [0.0; 4],
         };
         if by_opening {
             // A clearance left out is the slide's, as the form fills it in, else the form's own.
@@ -109,6 +112,7 @@ impl Spec {
                 return Err(bad("size_by", "the clearances could not be read"));
             };
             s.opening = Some([w, h, d]);
+            s.clearances = [side, top, bottom, back];
             s.width = w - 2.0 * side;
             s.height = h - top - bottom;
             s.depth = d - back;
@@ -187,7 +191,10 @@ impl Spec {
 
     /// A length as the reply says it: in the form's units.
     pub fn show(&self, mm: f64) -> String {
-        if self.inches { format!("{} in", trim(mm / 25.4, 4)) } else { format!("{} mm", trim(mm, 2)) }
+        // A 1/32 in step keeps its fifth place: 1/32 in is 0.03125 in, not 0.0312.
+        let v = mm / 25.4;
+        let places = if ((v * 32.0).round() - v * 32.0).abs() < 1e-9 { 5 } else { 4 };
+        if self.inches { format!("{} in", trim(v, places)) } else { format!("{} mm", trim(mm, 2)) }
     }
 
     /// The front's and back's length, and how far the bottom reaches front to back.
@@ -352,6 +359,46 @@ impl Spec {
             }
             _ => vec![Band { y0: 0.0, y1: self.bottom_width(), inset: 0.0 }],
         }
+    }
+
+    /// What the cut list says of a part's joint at its ends: the sides' dados or the tongues in
+    /// them, the fingers, or the front and back fitting between the sides.
+    fn joint_note(&self, p: &Part) -> Vec<String> {
+        let side = p.name.ends_with(" side");
+        let u = |v: f64| self.show(v);
+        let note = match (self.joint, p.name) {
+            (_, "Bottom") => return Vec::new(),
+            (Joint::Dado { depth, setback, stop }, _) if side => {
+                let run = stop.map_or("through".to_string(), |st| format!("stopped {} short of the top", u(st)));
+                format!("a dado at each end, {} wide and {} deep, {} in from the end, {run}", u(self.thickness), u(depth), u(setback))
+            }
+            (Joint::Dado { depth, stop, .. }, _) => {
+                let cut = stop.map_or(String::new(), |st| format!(", stopping {} short of the top where the dados stop", u(st)));
+                format!("a tongue {} long at each end, into the sides' dados{cut}", u(depth))
+            }
+            (Joint::Box { count }, _) => {
+                let first = if side { "the first at the bottom edge" } else { "the first set in at the bottom edge" };
+                format!("{count} finger bands at each end, {} high and {} deep, {first}", u(self.height / count as f64), u(self.thickness))
+            }
+            (Joint::Butt, _) if side => "the front and back fit between the sides".to_string(),
+            (Joint::Butt, _) => "fits between the sides: screwed or glued through them".to_string(),
+        };
+        vec![note]
+    }
+
+    /// What the cut list says of a part's groove (or rabbet) for the bottom.
+    fn groove_note(&self, p: &Part) -> Option<String> {
+        let b = self.bottom;
+        if p.name == "Bottom" || (b.fit == Fit::SlideIn && p.name == "Back") {
+            return None;
+        }
+        let u = |v: f64| self.show(v);
+        Some(
+            match b.fit {
+                Fit::Rabbet => format!("a rabbet {} deep and {} high along its bottom edge, inside", u(b.depth), u(self.bottom_thickness)),
+                _ => format!("a groove {} deep and {} wide, {} up, inside", u(b.depth), u(self.bottom_thickness), u(b.height)),
+            } + if self.groove_start(p.name) >= 0.0 { ", stopped short of the ends" } else { ", run out through the ends" },
+        )
     }
 
     /// The dogbones' radius and distance from the corner: None without corner relief.
@@ -733,6 +780,8 @@ pub fn cut_list(s: &Spec, parts: &[Part]) -> Vec<Value> {
                     format!("fitted {} up from the sides' bottom edge; the slides ask for {}", s.show(s.bottom.height), s.show(recess))
                 });
             }
+            notes.extend(s.joint_note(p));
+            notes.extend(s.groove_note(p));
             if !notes.is_empty() {
                 line["notes"] = json!(notes.join("; "));
             }
@@ -819,7 +868,19 @@ mod tests {
             &json!({"joint": "butt", "units": "mm", "width": "400", "height": "120", "depth": "500", "thickness": "15", "bottom_thickness": "6"}),
         )
         .unwrap();
-        let list = cut_list(&s, &plan(&s, [0.0, 0.0]).parts);
+        let mut list = cut_list(&s, &plan(&s, [0.0, 0.0]).parts);
+        // The joints' and grooves' notes, tested on their own.
+        assert_eq!(
+            list[0]["notes"],
+            "the front and back fit between the sides; a groove 6.35 mm deep and 6 mm wide, 12.7 mm up, inside, stopped short of the ends"
+        );
+        assert_eq!(
+            list[1]["notes"],
+            "fits between the sides: screwed or glued through them; a groove 6.35 mm deep and 6 mm wide, 12.7 mm up, inside, run out through the ends"
+        );
+        for line in &mut list[..3] {
+            line.as_object_mut().unwrap().remove("notes");
+        }
         assert_eq!(
             Value::Array(list),
             json!([
@@ -893,9 +954,10 @@ mod notch_tests {
         assert!(o.contains(&[x + 370.0 - 20.0, y]) && o.contains(&[x + 370.0 - 20.0, y + 13.0]), "{o:?}");
         assert!(p.iter().filter(|p| p.name != "Back").all(|p| p.notch.is_none() && p.outline.len() == 4));
         let list = cut_list(&s, &p);
-        assert_eq!(
-            list[2]["notes"],
-            "notched 20 mm long by 13 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius"
+        assert!(
+            list[2]["notes"].as_str().unwrap().starts_with(
+                "notched 20 mm long by 13 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius"
+            )
         );
         assert_eq!(
             list[3]["notes"],
@@ -1150,10 +1212,9 @@ mod bottom_tests {
         let low = mm(json!({"bottom_fit": "slide_in", "slide": "blum_563h", "groove_height": "4"}));
         let lp = plan(&low, [0.0, 0.0]);
         assert_eq!(lp.parts[3].notch, Some((23.0, 3.0)));
-        assert_eq!(
-            cut_list(&low, &lp.parts)[2]["notes"],
-            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius"
-        );
+        assert!(cut_list(&low, &lp.parts)[2]["notes"].as_str().unwrap().starts_with(
+            "stands on the bottom, 10 mm up; notched 23 mm long by 3 mm high at each bottom corner, for the slides; the profile leaves the notches' inside corners rounded to the bit's radius; "
+        ));
     }
 
     #[test]
@@ -1323,9 +1384,47 @@ mod front_tests {
         assert_eq!(p.holes[0].at, [f.at[0] + 185.0, f.at[1] + 75.0], "the knob, centred");
         assert_eq!(p.holes[1].at, [f.at[0] + 30.0, f.at[1] + 83.0]);
         let list = cut_list(&s, &p.parts);
-        assert!(list[1].get("notes").is_none(), "a box front is no show face");
+        assert!(!list[1]["notes"].as_str().unwrap().contains("show face"), "a box front is no show face");
         let i = Spec::from_form(&form(json!({"joint": "butt"}))).unwrap();
-        assert_eq!(cut_list(&i, &plan(&i, [0.0, 0.0]).parts)[1]["notes"], "the drawer's show face");
+        assert!(cut_list(&i, &plan(&i, [0.0, 0.0]).parts)[1]["notes"].as_str().unwrap().starts_with("the drawer's show face; "));
+    }
+}
+
+#[cfg(test)]
+mod joint_note_tests {
+    use super::*;
+
+    fn notes(form: Value) -> Vec<String> {
+        let s = Spec::from_form(&form).unwrap();
+        cut_list(&s, &plan(&s, [0.0, 0.0]).parts).iter().map(|l| l["notes"].as_str().unwrap_or("").to_string()).collect()
+    }
+
+    #[test]
+    fn the_cut_list_says_each_parts_joint_and_groove() {
+        let n = notes(json!({"units": "mm", "thickness": "15", "bottom_thickness": "15", "dado_blind": true}));
+        assert_eq!(
+            n[0],
+            "a dado at each end, 15 mm wide and 6.35 mm deep, 6.35 mm in from the end, stopped 12.7 mm short of the top; a groove 6.35 mm deep and 15 mm wide, 12.7 mm up, inside, stopped short of the ends"
+        );
+        assert_eq!(
+            n[1],
+            "a tongue 6.35 mm long at each end, into the sides' dados, stopping 12.7 mm short of the top where the dados stop; a groove 6.35 mm deep and 15 mm wide, 12.7 mm up, inside, run out through the ends"
+        );
+        assert_eq!(n[3], "", "the bottom on the job, with nothing to say");
+        let n = notes(
+            json!({"units": "mm", "joint": "box", "fingers": "5", "height": "150", "thickness": "15", "bottom_thickness": "15", "bottom_fit": "rabbet"}),
+        );
+        assert_eq!(
+            n[0],
+            "5 finger bands at each end, 30 mm high and 15 mm deep, the first at the bottom edge; a rabbet 6.35 mm deep and 15 mm high along its bottom edge, inside, stopped short of the ends"
+        );
+        assert_eq!(
+            n[1],
+            "5 finger bands at each end, 30 mm high and 15 mm deep, the first set in at the bottom edge; a rabbet 6.35 mm deep and 15 mm high along its bottom edge, inside, stopped short of the ends"
+        );
+        // A slid-in bottom's back has no groove.
+        let n = notes(json!({"units": "mm", "thickness": "15", "bottom_thickness": "15", "bottom_fit": "slide_in"}));
+        assert!(n[2].contains("tongue") && !n[2].contains("groove"), "{}", n[2]);
     }
 }
 

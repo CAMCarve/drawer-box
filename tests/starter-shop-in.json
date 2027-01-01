@@ -1,0 +1,19 @@
+{
+  "entry": "drawer-box",
+  "description": "The Shop drawer: 3/4 in sides, 1/4 in bottom, Accuride 3832E, box joints (inches) starter: it runs cleanly, with nothing to suggest, toolpaths and the model made",
+  "params": {
+    "starter": "shop_in"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "starter": "Shop drawer: 3/4 in sides, 1/4 in bottom, Accuride 3832E, box joints (inches)",
+        "suggestions": [],
+        "applied": [],
+        "warnings": [],
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

@@ -24,6 +24,8 @@ mod model;
 mod own_bits;
 mod routing;
 mod slides;
+mod starters;
+mod suggest;
 mod tools;
 
 use materials::Material;
@@ -211,6 +213,9 @@ fn build_model(s: &drawer::Spec, plan: &drawer::Plan, assemble: bool, warnings: 
 }
 
 fn build(p: &Value) -> Result<Value, PluginError> {
+    // A starter's sizes over the form's, as the dialog shows them held.
+    let p = &starters::with_starter(p);
+    let starter_notes = starters::differences(p);
     let toolpaths = form::flag(p, "create_toolpaths", true)?;
     let modelled = form::flag(p, "create_model", true)?;
     let assemble = modelled && form::flag(p, "model_assembled", true)?;
@@ -222,7 +227,25 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let designs = routing::design_tools(&list);
     let key = routing::tool_key(p).filter(|_| toolpaths);
     let tool = routing::picked(&designs, key.as_deref())?;
-    let mut spec = drawer::Spec::from_form(&routing::with_tool(p, tool))?;
+    // The suggested sizes, for the form as entered; with Apply suggested sizes on, the form takes
+    // them (each named in the reply), up to three rounds as one change can lead to another.
+    let entered = routing::with_tool(p, tool);
+    let first = drawer::Spec::from_form(&entered)?;
+    let suggestions: Vec<Value> = suggest::all(&first, toolpaths).iter().map(|g| g.to_json(&first)).collect();
+    let mut form = entered;
+    let mut applied = Vec::new();
+    if form::flag(p, "apply_suggestions", false)? {
+        for _ in 0..3 {
+            let now = drawer::Spec::from_form(&form)?;
+            let list = suggest::all(&now, toolpaths);
+            if list.is_empty() {
+                break;
+            }
+            applied.extend(list.iter().map(|g| g.applied(&now)));
+            form = suggest::apply(&form, &list);
+        }
+    }
+    let mut spec = drawer::Spec::from_form(&form)?;
     if toolpaths {
         routing::check(&spec, tool)?;
     }
@@ -241,6 +264,7 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     }
     let need = drawer::material_size(&spec, parts, corner);
     let (mut warnings, slide) = spec.slide.check(&spec);
+    warnings.splice(0..0, starter_notes);
     warnings.extend(spec.notch_warning());
     warnings.extend(drawer::relief_warning(&plan));
     // With toolpaths, the profile's bit needs the wider gap: that warning says it (below).
@@ -359,6 +383,9 @@ fn build(p: &Value) -> Result<Value, PluginError> {
         "cut_list": drawer::cut_list(&spec, parts),
         "toolpaths": made,
         "bodies": model["bodies"],
+        "starter": starters::picked(p).map(|s| s.title),
+        "suggestions": suggestions,
+        "applied": applied,
     });
     for k in ["assembled", "overlaps", "gaps"] {
         if let Some(v) = model.get(k) {
@@ -398,11 +425,14 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         if entry != ENTRY {
             return Ok("{}".into());
         }
-        let mut values: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        let entered: Value = serde_json::from_str(&values).unwrap_or_else(|_| json!({}));
+        // The rest of the hook reads the form as a picked starter fills it in.
+        let mut values = starters::held(&entered);
         let inches = form::text(&values, "units").unwrap_or("in") != "mm";
         let defaults: Value = serde_json::from_str(DEFAULTS).unwrap_or_default();
         let mut out = form::length_defaults(&defaults, inches);
         slides::hook_defaults(&values, &mut out);
+        starters::patches(&entered, &mut out);
         // The Tool field and the material, from the design's routing job. The hook runs as a read
         // entry: `routing.list` never fails, and the fields stay as the manifest has them when it
         // cannot be read.

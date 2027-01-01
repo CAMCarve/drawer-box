@@ -103,6 +103,40 @@ parts are cut free, with the **Engraving tool**: a V-bit or ball nose from the d
 never the cutting bit. It is required with the labels on. The bottom's label on its own sheet is
 engraved turned off, with that sheet's profile.
 
+## Starters
+
+**Starter** fills in a common drawer and holds its fields while it is picked (Custom frees them).
+A run made without the dialog (a script or an assistant) fills in only the fields it leaves out:
+a size it gives is used, and where it differs from the starter's the reply warns. Each is sized by
+its opening, so its slide fills in the clearances from the maker's sheet:
+
+| Starter | Sides | Bottom | Slides | Corners |
+|---|---|---|---|---|
+| Kitchen base drawer (inches) | 1/2 in | 1/4 in | Blum 563H | dados |
+| Kitchen base drawer (mm) | 15 mm | 6 mm | Blum 563H | dados |
+| Shop drawer (inches) | 3/4 in | 1/4 in | Accuride 3832E | box joints |
+| Shop drawer (mm) | 18 mm | 6 mm | Accuride 3832E | box joints |
+
+Blum's sheet takes sides 13 to 16 mm (1/2 to 5/8 in) thick, so the metric kitchen drawer has 15 mm
+sides, not 12 mm.
+
+## Suggested sizes
+
+Where the slide's sheet, the bottom's groove or the bit asks for another size than the form has,
+the reply lists it in `suggestions`: the field, its size now, the size suggested and why. The sizes
+suggested are:
+- a Blum drawer length for the box's depth (or, sized by the opening, the back clearance that
+  leaves one);
+- Blum's or Accuride's side clearance, and Blum's top clearance;
+- Blum's 13 mm groove height;
+- a groove depth that stops out of sight;
+- a gap as wide as the bit.
+
+The sizes entered are used as they are unless **Apply suggested sizes** is on (it is off by
+default): then the run uses the suggested sizes and names each change in `applied`.
+
+The cut list also says each part's joint (its dados, tongues or fingers) and its groove or rabbet.
+
 ## Slides
 
 The **Slides** field fills in the clearances from the slide maker's published spec sheet. Numbers

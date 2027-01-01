@@ -82,10 +82,38 @@
           "x-solidcraft-sections": "collapsible",
           "x-solidcraft-preview": false,
           "properties": {
+            "starter": {
+              "title": "Starter",
+              "description": "A common drawer to start from: it fills in the units, the opening's size, the parts' thickness, the slide and the joint, and holds them while it is picked. Pick Custom to change them from there",
+              "x-solidcraft-section": "Drawer",
+              "type": "string",
+              "default": "custom",
+              "oneOf": [
+                {
+                  "const": "custom",
+                  "title": "Custom: the sizes below"
+                },
+                {
+                  "const": "kitchen_in",
+                  "title": "Kitchen base drawer: 1/2 in sides, 1/4 in bottom, Blum 563H, dados (inches)"
+                },
+                {
+                  "const": "kitchen_mm",
+                  "title": "Kitchen base drawer: 15 mm sides, 6 mm bottom, Blum 563H, dados (mm)"
+                },
+                {
+                  "const": "shop_in",
+                  "title": "Shop drawer: 3/4 in sides, 1/4 in bottom, Accuride 3832E, box joints (inches)"
+                },
+                {
+                  "const": "shop_mm",
+                  "title": "Shop drawer: 18 mm sides, 6 mm bottom, Accuride 3832E, box joints (mm)"
+                }
+              ]
+            },
             "units": {
               "title": "Units",
               "description": "Units for the sizes below: a plain number is in these; a written unit (19 mm, 3/4 in) always wins",
-              "x-solidcraft-section": "Drawer",
               "type": "string",
               "default": "in",
               "oneOf": [
@@ -224,6 +252,12 @@
               "description": "The bottom's thickness: a number in the form's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "type": "string",
               "default": "1/4 in"
+            },
+            "apply_suggestions": {
+              "title": "Apply suggested sizes",
+              "description": "Where the slide's sheet, the bottom's groove or the bit asks for another size (a Blum drawer length, the slide's clearances, the groove's height or depth, the gap), the reply lists each with its reason. On: the run uses those sizes instead, and the reply names each it changed. Off (the default): the sizes entered are used as they are",
+              "type": "boolean",
+              "default": false
             },
             "joint": {
               "title": "Joint",
