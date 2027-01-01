@@ -1,0 +1,15 @@
+{
+  "entry": "drawer-box",
+  "description": "Butt corners: the front and back between the sides, assembled with no overlaps and no gaps",
+  "params": {
+    "joint": "butt"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

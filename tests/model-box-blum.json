@@ -1,0 +1,22 @@
+{
+  "entry": "drawer-box",
+  "description": "Box joints on Blum 563H slides: the back notched across its fingers, assembled with no overlaps and no gaps",
+  "params": {
+    "joint": "box",
+    "slide": "blum_563h",
+    "units": "mm",
+    "width": "400",
+    "height": "150",
+    "depth": "500",
+    "thickness": "16",
+    "bottom_thickness": "16"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

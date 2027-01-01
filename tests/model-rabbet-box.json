@@ -1,0 +1,16 @@
+{
+  "entry": "drawer-box",
+  "description": "Box joints with the bottom in a rabbet: no overlaps and no gaps",
+  "params": {
+    "joint": "box",
+    "bottom_fit": "rabbet"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "overlaps": [],
+        "gaps": []
+      }
+    }
+  }
+}

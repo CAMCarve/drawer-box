@@ -69,6 +69,9 @@ length("label_height", S, "Text height", "1/2 in", "The capitals' height", **LB)
 length("label_depth", S, "Engrave depth", "1/32 in", "How deep the labels are cut, less than the thinnest part", **LB)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
+S = "3D Model"
+f("create_model", S, "Make a 3D model", "Build each part as a solid with its dados, grooves and holes cut, named DB Left side, DB Front…; running it again replaces them", type="boolean", default=True)
+f("model_assembled", S, "Assemble the drawer", "Also put a copy of each part where it goes in the drawer, beside the layout, the bottom in its grooves, and check the joints: parts that overlap, and parts that should meet and don't, are listed in the reply's warnings", type="boolean", default=True, **{"x-solidcraft-visible-when": {"field": "create_model", "eq": True}})
 S = "Toolpaths"
 TP = {"x-solidcraft-visible-when": {"field": "create_toolpaths", "eq": True}}
 f("create_toolpaths", S, "Create toolpaths", "Have the design's routing commands make the toolpaths over the drawings, each named with its depth: the bottom's grooves and the dados pocketed, the front's holes drilled, the part labels engraved, then the parts cut free with tabs (a bottom on its own sheet gets its own profile, turned off). The run also sets the job's material: big enough for the parts and the gap round them, never made smaller", type="boolean", default=True)
@@ -77,7 +80,7 @@ f("engrave_tool", S, "Engraving tool", "The tool the part labels are engraved wi
 f("material", S, "Material", "The material the job is cut from, out of Routing's material database. Starts on the job's; picking another changes the job's, for every toolpath in the design, and the reply names the others it affects. The line under the field says which bits have no cutting data for it", **{"$ref": "#/$defs/material", **TP})
 man = {
  "id": "drawer-box", "name": "CAMCarve Drawer Box", "version": "0.1.0", "min_host_version": "0.65.0",
- "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are laid out on the job's material as sketches, with a cut list and their toolpaths.",
+ "description": "A drawer box's parts laid flat on the sheet: set the box's size, or the opening's and its slides' clearances, and its sides, front, back and bottom are drawn on the job's material, with a cut list, a 3D model and toolpaths.",
  "capabilities": ["commands@0.2", "dialog@0.1"],
  "$defs": {"tool": {"type": "string", "default": "none", "x-solidcraft-choices": "hook"},
            # "auto": not touched yet, so the form can tell its default from a None picked by hand.
@@ -87,7 +90,7 @@ man = {
   "module": "drawerbox.wasm",
   "commands": sorted(["document.inspect", "routing.job_setup", "routing.library.list", "routing.list", "routing.material.list", "routing.tool.add", "routing.tool.delete",
                       "routing.tool.edit", "routing.toolpath.delete", "routing.toolpath.drill", "routing.toolpath.enable", "routing.toolpath.pocket",
-                      "routing.toolpath.profile", "routing.toolpath.quick_engrave", "routing.toolpath.regenerate", "sketch.circle.center", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
+                      "routing.toolpath.profile", "routing.toolpath.quick_engrave", "routing.toolpath.regenerate", "inspect.clearance", "sketch.circle.center", "solid.extrude", "solid.move", "sketch.create", "sketch.finish", "sketch.line", "timeline.delete"]),
   "limits": {"fuel": 100000000000, "memory_mib": 128, "deadline_ms": 30000},
   "entries": [{
    "name": "drawer-box", "kind": "command", "effect": "edit", "dialog_hook": True,
