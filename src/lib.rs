@@ -1,5 +1,6 @@
 //! SolidCraft's "CAMCarve Drawer Box" plugin: a dialog of a drawer box's sizes that draws its
-//! parts laid flat as sketches on the material's top. Every sketch it draws is named `DB_…`; a
+//! parts laid flat as sketches on the job's material, sized from the box or from its opening, and
+//! lists them as a cut list. Every sketch it draws is named `DB_…`; a
 //! re-run deletes the last run's first.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
@@ -12,6 +13,7 @@ use std::cell::Cell;
 
 mod drawer;
 mod form;
+mod job;
 
 struct Plugin;
 
@@ -61,18 +63,28 @@ fn cleanup() -> Result<(), PluginError> {
 
 fn build(p: &Value) -> Result<Value, PluginError> {
     let spec = drawer::Spec::from_form(p)?;
-    let parts = drawer::parts(&spec, [0.0, 0.0]);
+    // The design's job, which the parts are laid out on: read before they are.
+    let held = run("routing.job_setup", &json!({}))?;
+    let corner = job::corner(&held);
+    let parts = drawer::parts(&spec, corner);
+    let need = drawer::material_size(&spec, &parts, corner);
+    let warnings = job::warnings(&spec, need, &held);
     cleanup()?;
+    if let Some(call) = job::setup_call(&spec, need, &held) {
+        run("routing.job_setup", &call)?;
+    }
     run("sketch.create", &json!({ "plane": "XY", "name": PARTS }))?;
     for part in &parts {
         run("sketch.line", &json!({ "points": part.outline(), "closed": true }))?;
     }
     run("sketch.finish", &json!({}))?;
-    let listed: Vec<Value> = parts
-        .iter()
-        .map(|p| json!({ "name": p.name, "length": spec.show(p.length), "width": spec.show(p.width), "thickness": spec.show(p.thick) }))
-        .collect();
-    Ok(json!({ "parts": listed, "warnings": Vec::<String>::new() }))
+    let [w, h, d] = [spec.width, spec.height, spec.depth].map(|v| spec.show(v));
+    Ok(json!({
+        "box": { "width": w, "height": h, "depth": d },
+        "opening": spec.opening.map(|o| json!({ "width": spec.show(o[0]), "height": spec.show(o[1]), "depth": spec.show(o[2]) })),
+        "cut_list": drawer::cut_list(&spec, &parts),
+        "warnings": warnings,
+    }))
 }
 
 impl exports::craft::plugin::entry::Guest for Plugin {
