@@ -408,7 +408,7 @@ impl Spec {
 
     /// How far an inside corner's dogbone reaches past the corner along either of its edges: its
     /// centre sits off the corner on the bisector, into the cut, and its circle reaches back past
-    /// the corner's edges. None without relief.
+    /// the corner's edges. 0 without relief.
     fn dogbone_reach(&self) -> f64 {
         self.relief_sizes().map_or(0.0, |(r, c)| (r - c / std::f64::consts::SQRT_2).max(0.0))
     }
