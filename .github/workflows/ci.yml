@@ -63,10 +63,13 @@ jobs:
           rm -rf /tmp/bad-icon && mkdir -p /tmp/bad-icon && cp -r dist/drawer-box /tmp/bad-icon/
           sed -i '0,/<path d="[^"]*"/s//<polygon points="1,1 2,2 3,1"/' /tmp/bad-icon/drawer-box/icons/drawer-box.svg
           grep -q '<polygon' /tmp/bad-icon/drawer-box/icons/drawer-box.svg
-          if ./tools/check-package.sh ~/solidcraft-cli/solidcraft-cli /tmp/bad-icon/drawer-box; then
+          if ./tools/check-package.sh ~/solidcraft-cli/solidcraft-cli /tmp/bad-icon/drawer-box 2> /tmp/bad-icon/out; then
             echo "the check passed a <polygon> icon" >&2
             exit 1
           fi
+          cat /tmp/bad-icon/out
+          # Failed for the icon, not for something else.
+          grep -q 'element <polygon> is not supported' /tmp/bad-icon/out
 
       # Installs the package in a scratch host and runs every case in tests/.
       - name: Test on the host
