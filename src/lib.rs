@@ -86,6 +86,8 @@ fn build(p: &Value) -> Result<Value, PluginError> {
     let (mut warnings, slide) = spec.slide.check(&spec);
     warnings.extend(spec.notch_warning());
     warnings.extend(drawer::relief_warning(&plan));
+    warnings.extend(spec.gap_warning());
+    warnings.extend(spec.finger_notch_warning());
     warnings.extend(job::warnings(&spec, need, &held));
     cleanup()?;
     if let Some(call) = job::setup_call(&spec, need, &held) {

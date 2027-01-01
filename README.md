@@ -19,8 +19,9 @@ It is built like CAMCarve Lightbox Frame: Rust compiled to a WebAssembly compone
 - **Butt:** the front and back between the sides, for screws or glue.
 
 With **Dogbone corner relief** on (the default), each inside corner a square part seats in gets a
-dogbone sized for the joint bit, and pockets run out past the parts' edges. The dogbone code is
-Lightbox Frame's.
+dogbone sized for the joint bit. The dogbone code is Lightbox Frame's. Either way, a dado's open
+ends run past the side's edges by the bit's radius and 0.25 mm, and the reply warns when the gap
+between parts is narrower than that.
 
 ## Slides
 

@@ -41,7 +41,7 @@ f("dado_blind", S, "Stopped dados", "Stop the dados short of the sides' top, so 
 length("blind_stop", S, "Stop short of the top by", "1/2 in", "Stopped dados: how far short of the sides' top they end", **{"x-solidcraft-visible-when": {"all": [DADO, {"field": "dado_blind", "eq": True}]}})
 f("fingers", S, "Fingers", "How many equal fingers up each corner: the sides hold the bottom one (and, with an odd count, the top one), the front and back the others", type="string", default="5", **{"x-solidcraft-visible-when": {"field": "joint", "eq": "box"}})
 length("joint_bit", S, "Joint bit diameter", "1/4 in", "The end mill the joints are cut with: the dados must be wider than it, the fingers too, and the dogbones are sized for it")
-f("corner_relief", S, "Dogbone corner relief", "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit, and pockets run out past the parts' edges", type="boolean", default=True)
+f("corner_relief", S, "Dogbone corner relief", "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit. Pockets run out past the parts' edges either way", type="boolean", default=True)
 S = "Parts on the Sheet"
 length("gap", S, "Gap between parts", "1/2 in", "Space between the parts laid out, and round them to the material's edge")
 man = {

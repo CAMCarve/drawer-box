@@ -278,7 +278,7 @@
             },
             "corner_relief": {
               "title": "Dogbone corner relief",
-              "description": "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit, and pockets run out past the parts' edges",
+              "description": "A round bit can't cut a square inside corner: each corner a square part seats in gets a dogbone sized for the joint bit. Pockets run out past the parts' edges either way",
               "type": "boolean",
               "default": true
             },

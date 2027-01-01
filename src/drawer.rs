@@ -191,10 +191,44 @@ impl Spec {
         }
     }
 
-    /// The dogbones' radius and distance from the corner, and how far pockets run past an edge:
-    /// None without corner relief.
-    fn relief_sizes(&self) -> Option<((f64, f64), f64)> {
-        self.relief.then(|| (dogbone(self.bit / 2.0), self.bit / 2.0 + RUN_PAST))
+    /// The dogbones' radius and distance from the corner: None without corner relief.
+    fn relief_sizes(&self) -> Option<(f64, f64)> {
+        self.relief.then(|| dogbone(self.bit / 2.0))
+    }
+
+    /// How far a pocket's open end runs past the part's edge, relief or not: a round bit kept
+    /// inside a pocket flush with the edge would leave wood in its corners there.
+    pub fn run_past(&self) -> f64 {
+        self.bit / 2.0 + RUN_PAST
+    }
+
+    /// What the run says when the dados' run-out reaches across the gap into the next part or
+    /// past the material's edge: said, never changed.
+    pub fn gap_warning(&self) -> Option<String> {
+        let past = self.run_past();
+        (matches!(self.joint, Joint::Dado { .. }) && self.gap < past + 1e-9).then(|| {
+            format!(
+                "the dados run {} past the sides' edges, but the gap between the parts is {}: they cut into the next part or past the material's edge. Make the gap more than {}",
+                self.show(past),
+                self.show(self.gap),
+                self.show(past)
+            )
+        })
+    }
+
+    /// What the run says when a box joint's bottom finger is lower than the slide's notch: the
+    /// back's notch then reaches above it, leaving an open square at each back corner.
+    pub fn finger_notch_warning(&self) -> Option<String> {
+        let Joint::Box { count } = self.joint else { return None };
+        let (_, height) = self.back_notch()?;
+        let finger = self.height / count as f64;
+        (height > finger + 1e-9).then(|| {
+            format!(
+                "the slide's notch ({} high) is taller than the box joint's bottom finger ({}): each back corner is left with an open square above the finger. Use fewer fingers",
+                self.show(height),
+                self.show(finger)
+            )
+        })
     }
 }
 
@@ -258,7 +292,7 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
         for &i in row {
             let (name, length, width, thick) = sizes[i];
             let mut shape = outline([x, y], length, &s.ends(name));
-            if let Some(((r, at), _)) = relief {
+            if let Some((r, at)) = relief {
                 let marks = inside_corners(&shape);
                 if marks.contains(&true) {
                     let (relieved, left) = relieve(&shape, &marks, r, at);
@@ -275,7 +309,7 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
     }
     let mut dados = Vec::new();
     if let Joint::Dado { setback, stop, .. } = s.joint {
-        let past = relief.map_or(0.0, |(_, past)| past);
+        let past = s.run_past();
         for side in parts.iter().filter(|p| p.name.ends_with(" side")) {
             let [x, y] = side.at;
             let top = match stop {
@@ -285,7 +319,7 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
             for x0 in [x + setback, x + side.length - setback - s.thickness] {
                 let pts = vec![[x0, y - past], [x0 + s.thickness, y - past], [x0 + s.thickness, top], [x0, top]];
                 match (relief, stop) {
-                    (Some(((r, at), _)), Some(_)) => {
+                    (Some((r, at)), Some(_)) => {
                         let (relieved, left) = relieve(&pts, &[false, false, true, true], r, at);
                         unrelieved += left;
                         dados.push(relieved);
@@ -302,8 +336,9 @@ pub fn plan(s: &Spec, corner: P) -> Plan {
 pub fn relief_warning(plan: &Plan) -> Option<String> {
     (plan.unrelieved > 0).then(|| {
         format!(
-            "{} inside corners have no dogbone: the walls beside them are too short for one the bit's size. Pare those corners square by hand",
-            plan.unrelieved
+            "{} too tight for a dogbone the joint bit's size: pare {} square by hand",
+            if plan.unrelieved == 1 { "1 inside corner is".to_string() } else { format!("{} inside corners are", plan.unrelieved) },
+            if plan.unrelieved == 1 { "it" } else { "them" }
         )
     })
 }
@@ -620,5 +655,53 @@ mod joint_tests {
         assert_eq!(p.parts[3].notch, Some((35.0, 13.0)), "the back runs to the corner");
         let back = &p.parts[3];
         assert!(back.outline.contains(&[back.at[0] + 35.0, back.at[1]]), "{:?}", back.outline);
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    fn mm(extra: Value) -> Spec {
+        let mut f = json!({"units": "mm", "width": "400", "height": "100", "depth": "450", "thickness": "12", "joint_bit": "6"});
+        for (k, v) in extra.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        Spec::from_form(&f).unwrap()
+    }
+
+    #[test]
+    fn dados_run_past_the_edges_without_relief_too() {
+        let s = mm(json!({"joint": "dado", "corner_relief": false}));
+        let p = plan(&s, [0.0, 0.0]);
+        let side = &p.parts[0];
+        let ys: Vec<f64> = p.dados[0].iter().map(|q| q[1]).collect();
+        let (lo, hi) = (ys.iter().copied().fold(f64::INFINITY, f64::min), ys.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        assert!((lo - (side.at[1] - 3.25)).abs() < 1e-9 && (hi - (side.at[1] + 103.25)).abs() < 1e-9, "{lo} {hi}");
+        assert_eq!(p.dados[0].len(), 4, "no dogbones");
+    }
+
+    #[test]
+    fn a_gap_narrower_than_the_dados_run_out_is_said() {
+        assert!(mm(json!({"joint": "dado", "gap": "3"})).gap_warning().unwrap().contains("Make the gap more than 3.25 mm"));
+        assert!(mm(json!({"joint": "dado", "gap": "4"})).gap_warning().is_none());
+        assert!(mm(json!({"joint": "box", "gap": "0"})).gap_warning().is_none(), "no pockets run past with fingers");
+    }
+
+    #[test]
+    fn a_notch_above_the_bottom_finger_is_said() {
+        // 100 high in 9 fingers: 11.1 each, under Blum's 13 mm notch.
+        let s = mm(json!({"joint": "box", "fingers": "9", "corner_relief": false, "slide": "blum_563h", "thickness": "13"}));
+        assert!(s.finger_notch_warning().unwrap().contains("open square"));
+        assert!(mm(json!({"joint": "box", "fingers": "5", "slide": "blum_563h", "thickness": "13"})).finger_notch_warning().is_none());
+    }
+
+    #[test]
+    fn the_relief_warning_counts_its_corners() {
+        let mut p = plan(&mm(json!({})), [0.0, 0.0]);
+        p.unrelieved = 1;
+        assert!(relief_warning(&p).unwrap().starts_with("1 inside corner is too tight"));
+        p.unrelieved = 3;
+        assert!(relief_warning(&p).unwrap().starts_with("3 inside corners are too tight"));
     }
 }
